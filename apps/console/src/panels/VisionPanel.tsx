@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { CameraCapture } from "../components/CameraCapture";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
@@ -38,9 +39,9 @@ export function VisionPanel() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = "#22d3ee";
-    ctx.fillStyle = "#22d3ee";
-    ctx.font = "14px sans-serif";
+    ctx.strokeStyle = "#e8a85a";
+    ctx.fillStyle = "#e8a85a";
+    ctx.font = "14px Sora, sans-serif";
     for (const d of dets) {
       const [x1, y1, x2, y2] = d.bbox;
       ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
@@ -48,10 +49,10 @@ export function VisionPanel() {
     }
   }
 
-  async function detect(file: File) {
+  async function detect(file: File, previewUrl?: string) {
     setBusy(true);
     setErr("");
-    const url = URL.createObjectURL(file);
+    const url = previewUrl || URL.createObjectURL(file);
     setPreview(url);
     try {
       const form = new FormData();
@@ -61,7 +62,6 @@ export function VisionPanel() {
       if (!res.ok) throw new ApiError(`detect ${res.status}`, res.status, text);
       setOut(text);
       const json = JSON.parse(text) as { detections: Det[] };
-      // wait for img decode
       requestAnimationFrame(() => drawDets(json.detections || []));
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
@@ -73,47 +73,61 @@ export function VisionPanel() {
   return (
     <>
       <PageHeader
-        title="Vision"
-        subtitle="Real detect/batch/models against the vision process (AI_CORE_VISION_URL)."
+        title="Vision lab"
+        subtitle="Camera or upload → detect with bounding boxes — same /v1/vision/* as AI_CORE_VISION_URL."
       />
-      <div className="card">
-        <div className="row">
-          <button className="btn secondary" type="button" disabled={busy} onClick={() => void listModels()}>
-            List models
-          </button>
-          <label className="btn">
-            Detect image
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              disabled={busy}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void detect(f);
-              }}
-            />
-          </label>
-        </div>
-        {preview ? (
-          <div className="canvas-wrap" style={{ marginTop: "1rem" }}>
-            <img
-              ref={imgRef}
-              src={preview}
-              alt="preview"
-              style={{ display: "none" }}
-              onLoad={() => {
-                try {
-                  const json = JSON.parse(out) as { detections?: Det[] };
-                  if (json.detections) drawDets(json.detections);
-                } catch {
-                  /* ignore */
-                }
-              }}
-            />
-            <canvas ref={canvasRef} />
+      <div className="grid cols-2">
+        <div className="card">
+          <h2>Capture / upload</h2>
+          <CameraCapture
+            disabled={busy}
+            facingMode="environment"
+            captureLabel="Capture & detect"
+            onCapture={(file, url) => void detect(file, url)}
+          />
+          <div className="row" style={{ marginTop: "0.75rem" }}>
+            <button className="btn secondary" type="button" disabled={busy} onClick={() => void listModels()}>
+              List models
+            </button>
+            <label className="btn">
+              Upload image
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                disabled={busy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void detect(f);
+                }}
+              />
+            </label>
           </div>
-        ) : null}
+        </div>
+        <div className="card">
+          <h2>Detections</h2>
+          {preview ? (
+            <div className="canvas-wrap">
+              <img
+                ref={imgRef}
+                src={preview}
+                alt="preview"
+                style={{ display: "none" }}
+                onLoad={() => {
+                  try {
+                    const json = JSON.parse(out) as { detections?: Det[] };
+                    if (json.detections) drawDets(json.detections);
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              />
+              <canvas ref={canvasRef} style={{ width: "100%", display: "block" }} />
+            </div>
+          ) : (
+            <p className="hint">Start camera or upload an image to run detect.</p>
+          )}
+        </div>
       </div>
       {err ? <p className="error">{err}</p> : null}
       <div className="card" style={{ marginTop: "1rem" }}>

@@ -9,9 +9,12 @@ describe("catalog", () => {
     expect(processById("gateway").productEnvHint).toBe("AI_CORE_GATEWAY_URL");
   });
 
-  it("includes overview and settings panels", () => {
+  it("includes overview, live labs, and settings panels", () => {
     expect(CONSOLE_PANELS.some((p) => p.id === "overview")).toBe(true);
+    expect(CONSOLE_PANELS.some((p) => p.id === "face")).toBe(true);
+    expect(CONSOLE_PANELS.some((p) => p.id === "train")).toBe(true);
     expect(CONSOLE_PANELS.some((p) => p.id === "settings")).toBe(true);
+    expect(CONSOLE_PANELS.find((p) => p.id === "train")?.path).toBe("/train");
   });
 });
 

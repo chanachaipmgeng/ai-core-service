@@ -14,4 +14,9 @@ echo "== vision tests =="
 VISION_ENGINE=mock CORE_API_KEYS=test-vision-key PYTHONPATH=apps/vision \
   python3 -m pytest apps/vision/tests -q -o pythonpath=apps/vision
 
+echo "== registry tests =="
+REGISTRY_BACKEND=mock CORE_API_KEYS=test-registry-key TRAIN_STUB_DURATION_MS=50 \
+  PYTHONPATH=apps/registry \
+  python3 -m pytest apps/registry/tests -q -o pythonpath=apps/registry
+
 echo "All tests passed."

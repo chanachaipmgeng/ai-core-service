@@ -8,27 +8,41 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/face` | **8089** | `face-inference` — detect / embed / quality / liveness / compare |
 | `apps/vision` | **8090** | `vision-inference` — YOLO detect / batch / models |
 | `apps/registry` | **8091** | `model-registry` + train (`stub` \| `ultralytics`) + store (`mock` \| `fs` \| `s3`) |
-| `apps/console` | **8092** | Ops Console (Vite/React) — smoke-test every process |
+| `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
+| `apps/mgmt` | **8093** | Management BFF — aggregate status + `/v1/core/{process}` proxy |
 
 OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.5.0).
 
-- Phase 1–2C ADRs: [`docs/adr/`](docs/adr/)
-- Ops Console: [`docs/adr/005-ops-console-boundaries.md`](docs/adr/005-ops-console-boundaries.md)
-- Object store + train: [`docs/adr/006-object-store-and-train.md`](docs/adr/006-object-store-and-train.md)
+- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**)
 
 **Product locals stay:** IVAP / Sentinel / Portfolio keep their engines; cutover is opt-in via `AI_CORE_*_URL` flags.
 
 ## Ops Console
 
+Polished SPA that calls the **real** AI-core HTTP APIs (same paths products use), preferably through the management BFF:
+
 ```bash
 cd apps/console
 npm install
-npm run dev          # http://localhost:8092  (Vite proxies /proxy/* → core ports)
-# optional: VITE_USE_PROXY=true
+# needs mgmt on :8093 (or set VITE_USE_MGMT=false for direct :8088–8091)
+npm run dev          # http://localhost:8092
 ```
 
 Panels: Overview · Gateway · Face · Vision · Registry/Train · Settings.  
-Extend a future process by editing `apps/console/src/services/catalog.ts` + adding a panel route.
+Extend a future process via `apps/console/src/services/catalog.ts` + panel route + mgmt proxy map.
+
+## Management BFF
+
+```bash
+CORE_API_KEYS=dev-key-change-me \
+GATEWAY_URL=http://127.0.0.1:8088 FACE_URL=http://127.0.0.1:8089 \
+VISION_URL=http://127.0.0.1:8090 REGISTRY_URL=http://127.0.0.1:8091 \
+PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
+```
+
+- `GET /v1/mgmt/status` — parallel health/ready  
+- `GET /v1/mgmt/catalog` — `AI_CORE_*_URL` hints  
+- `/v1/core/{gateway|face|vision|registry}/…` — reverse proxy with `X-API-Key`
 
 ## Quick start — registry (mock + stub train)
 
@@ -39,20 +53,6 @@ REGISTRY_BACKEND=mock TRAIN_BACKEND=stub CORE_API_KEYS=dev-key-change-me \
   PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8091
 ```
 
-S3 (MinIO) / ultralytics:
-
-```bash
-# optional deps
-pip install boto3 ultralytics
-REGISTRY_BACKEND=s3 \
-  REGISTRY_S3_ENDPOINT=http://127.0.0.1:9000 \
-  REGISTRY_S3_BUCKET=ai-core-registry \
-  REGISTRY_S3_ACCESS_KEY=minioadmin \
-  REGISTRY_S3_SECRET_KEY=minioadmin \
-  TRAIN_BACKEND=ultralytics \
-  PYTHONPATH=apps/registry uvicorn app.main:app --port 8091
-```
-
 ## Docker
 
 ```bash
@@ -61,10 +61,11 @@ docker compose -f deploy/docker-compose.yml \
   -f deploy/docker-compose.face.yml \
   -f deploy/docker-compose.vision.yml \
   -f deploy/docker-compose.registry.yml \
+  -f deploy/docker-compose.mgmt.yml \
   -f deploy/docker-compose.console.yml up --build
 ```
 
-MinIO console: `http://localhost:9001` · Ops Console: `http://localhost:8092`
+Ops Console: `http://localhost:8092` · Mgmt: `http://localhost:8093` · MinIO (optional overlay): `:9001`
 
 ## Auth
 
@@ -74,7 +75,6 @@ Send `X-API-Key` matching `CORE_API_KEYS`. Optional `X-Tenant-Id` is logged only
 
 ```bash
 bash scripts/test_all.sh
-cd apps/console && npm test
 ```
 
 CI keeps `REGISTRY_BACKEND=mock` and `TRAIN_BACKEND=stub`.

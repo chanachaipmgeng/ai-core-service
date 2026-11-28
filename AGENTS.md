@@ -1,7 +1,7 @@
 # AGENTS.md — ai-core-service
 
 Shared AI core for product repos. Phase 1 = CPU gateway. Phase 2 = face / vision.
-Phase 2C/2D = registry + train backends + Ops Console.
+Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = console aggregate/proxy.
 
 ## Layout
 
@@ -12,6 +12,7 @@ Phase 2C/2D = registry + train backends + Ops Console.
 | `apps/vision` | FastAPI process (YOLO detect / batch / models) on **:8090** |
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
+| `apps/mgmt` | Management BFF on **:8093** (status + `/v1/core/*` proxy) |
 | `contracts/openapi.yaml` | HTTP contract SoT (v0.5.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
@@ -25,7 +26,7 @@ Phase 2C/2D = registry + train backends + Ops Console.
 - Auth is service `X-API-Key` only
 - Registry: `REGISTRY_BACKEND=mock|fs|s3`; train: `TRAIN_BACKEND=stub|ultralytics`
 - CI uses mock/stub — no CUDA, boto3, or ultralytics required for pytest
-- Console is ops/dev only — no tenant SSO
+- Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo
 
 ## Commands
@@ -41,4 +42,5 @@ cd apps/console && npm install && npm test && npm run build
 
 1. Add FastAPI process under `apps/<name>` + OpenAPI paths
 2. Register in `apps/console/src/services/catalog.ts` + panel
-3. Add compose overlay under `deploy/`
+3. Add upstream URL + proxy map in `apps/mgmt`
+4. Add compose overlay under `deploy/`

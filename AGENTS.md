@@ -26,6 +26,8 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = console aggreg
 - Auth is service `X-API-Key` only
 - Registry: `REGISTRY_BACKEND=mock|fs|s3`; train: `TRAIN_BACKEND=stub|ultralytics`
 - CI uses mock/stub — no CUDA, boto3, or ultralytics required for pytest
+- Face prod GPU: `deploy/Dockerfile.face.gpu` + `docker-compose.face.gpu.yml` (see `docs/ops/face-gpu.md`);
+  keep `FACE_ENGINE=mock` for pytest; `/ready` must reflect real `modelLoaded` / `engine`
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo
 

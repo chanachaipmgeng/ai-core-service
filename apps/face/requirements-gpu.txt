@@ -1,0 +1,7 @@
+# GPU InsightFace stack for deploy/Dockerfile.face.gpu
+# Do NOT install onnxruntime (CPU) alongside onnxruntime-gpu.
+numpy>=1.26.0
+opencv-python-headless>=4.10.0
+insightface==0.7.3
+onnxruntime-gpu==1.21.0
+onnx>=1.16.0

@@ -1,4 +1,13 @@
+# CPU / CI face image. Default FACE_ENGINE=mock (no InsightFace wheels).
+# For production CUDA InsightFace, use deploy/Dockerfile.face.gpu + docker-compose.face.gpu.yml.
+#
+# Optional CPU InsightFace build (no NVIDIA):
+#   docker build -f deploy/Dockerfile.face --build-arg BUILD_ENGINE=insightface -t ai-core-face .
+ARG BUILD_ENGINE=mock
+
 FROM python:3.12-slim
+
+ARG BUILD_ENGINE=mock
 
 WORKDIR /app
 
@@ -10,7 +19,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 COPY apps/face/requirements.txt /tmp/face-requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir -r /tmp/face-requirements.txt
+    && pip install --no-cache-dir -r /tmp/face-requirements.txt \
+    && if [ "$BUILD_ENGINE" = "insightface" ]; then \
+         pip install --no-cache-dir insightface==0.7.3 onnxruntime==1.21.0 onnx>=1.16.0; \
+       fi
 
 COPY apps/face /app/apps/face
 COPY contracts /app/contracts
@@ -19,7 +31,15 @@ COPY .env.example /app/.env.example
 ENV PYTHONPATH=/app/apps/face
 ENV HOST=0.0.0.0
 ENV PORT=8089
-ENV FACE_ENGINE=mock
+ENV FACE_ENGINE=${BUILD_ENGINE}
+
+# When BUILD_ENGINE=insightface, warm buffalo_l so runtime does not need network.
+RUN if [ "$BUILD_ENGINE" = "insightface" ]; then \
+      HOME=/root python -c "from insightface.app import FaceAnalysis; \
+app = FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider']); \
+app.prepare(ctx_id=-1, det_size=(640, 640)); \
+print('InsightFace buffalo_l ready')"; \
+    fi
 
 EXPOSE 8089
 

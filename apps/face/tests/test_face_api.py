@@ -25,6 +25,65 @@ def test_ready(client):
     assert body["engine"] == "mock"
 
 
+def test_ready_insightface_requires_model(monkeypatch):
+    """When FACE_REQUIRE_MODEL=true and InsightFace fails to load, /ready is 503 with modelLoaded=false."""
+    monkeypatch.setenv("FACE_ENGINE", "insightface")
+    monkeypatch.setenv("FACE_REQUIRE_MODEL", "true")
+    monkeypatch.setenv("FACE_ALLOW_CPU_FALLBACK", "false")
+    monkeypatch.setenv("CORE_API_KEYS", "test-face-key")
+    monkeypatch.setenv("FACE_DEVICE", "cuda:0")
+
+    from app.core.settings import get_settings
+    from app.services.face.service import reset_engine_cache
+
+    get_settings.cache_clear()
+    reset_engine_cache()
+
+    class _BrokenInsightFace:
+        name = "insightface"
+        model_version = "buffalo_l"
+        device = "cuda:0"
+        loaded = False
+
+        def load(self) -> None:
+            raise RuntimeError("simulated CUDA / model failure")
+
+        def detect(self, *args, **kwargs):  # pragma: no cover
+            raise RuntimeError("not loaded")
+
+        def embed(self, *args, **kwargs):  # pragma: no cover
+            raise RuntimeError("not loaded")
+
+        def quality(self, *args, **kwargs):  # pragma: no cover
+            raise RuntimeError("not loaded")
+
+        def liveness(self, *args, **kwargs):  # pragma: no cover
+            raise RuntimeError("not loaded")
+
+    monkeypatch.setattr(
+        "app.services.face.engine.InsightFaceEngine",
+        lambda *a, **k: _BrokenInsightFace(),
+    )
+
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as c:
+        health = c.get("/health")
+        assert health.status_code == 200
+        assert health.json()["service"] == "face"
+
+        ready = c.get("/ready")
+        assert ready.status_code == 503
+        detail = ready.json()["detail"]
+        assert detail["ready"] is False
+        assert detail["modelLoaded"] is False
+        assert detail["engine"] == "insightface"
+
+    get_settings.cache_clear()
+    reset_engine_cache()
+
+
 def test_auth_required(client, tiny_png):
     resp = client.post(
         "/v1/vision/face/detect",

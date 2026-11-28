@@ -14,14 +14,19 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8089
 
-    # mock | insightface
+    # mock | insightface  (CI / default scaffold = mock; prod GPU = insightface)
     face_engine: str = "mock"
     face_device: str = "cpu"
     face_model_name: str = "buffalo_l"
     face_detect_det_size: int = 320
     face_embed_det_size: int = 640
     face_match_threshold: float = 0.40
+    # When true, /ready returns 503 until InsightFace buffalo weights are loaded.
     face_require_model: bool = False
+    # When false and FACE_DEVICE starts with cuda, refuse silent CPU fallback (prod GPU).
+    face_allow_cpu_fallback: bool = True
+    # Optional InsightFace root (models under <root>/models). Empty → ~/.insightface
+    face_insightface_root: str = ""
     face_gpu_workers: int = 1
     face_gpu_queue_size: int = 64
     face_detect_stale_ms: float = 400.0

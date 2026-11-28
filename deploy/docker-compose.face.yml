@@ -1,6 +1,9 @@
 # Face-inference process alongside (or instead of) the Phase 1 gateway.
-# Usage:
-#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.face.yml up --build
+# Default: mock engine (CI / laptop). For production CUDA InsightFace add the GPU overlay:
+#   docker compose -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.face.yml \
+#     -f deploy/docker-compose.face.gpu.yml up --build
+# See docs/ops/face-gpu.md
 services:
   face:
     build:
@@ -14,6 +17,7 @@ services:
       FACE_DEVICE: ${FACE_DEVICE:-cpu}
       FACE_MODEL_NAME: ${FACE_MODEL_NAME:-buffalo_l}
       FACE_REQUIRE_MODEL: ${FACE_REQUIRE_MODEL:-false}
+      FACE_ALLOW_CPU_FALLBACK: ${FACE_ALLOW_CPU_FALLBACK:-true}
       FACE_GPU_WORKERS: ${FACE_GPU_WORKERS:-1}
       FACE_GPU_QUEUE_SIZE: ${FACE_GPU_QUEUE_SIZE:-64}
       HOST: 0.0.0.0

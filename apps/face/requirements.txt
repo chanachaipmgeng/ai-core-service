@@ -1,6 +1,9 @@
 # Face process deps. Core FastAPI stack comes from repo root requirements.txt.
-# InsightFace stack is optional — CI uses FACE_ENGINE=mock.
+# CI / default Docker image uses FACE_ENGINE=mock — no InsightFace required.
 numpy>=1.26.0
 opencv-python-headless>=4.10.0
-# insightface>=0.7.3
-# onnxruntime>=1.19.0
+# Optional CPU InsightFace (local non-Docker or Dockerfile.face with BUILD_ENGINE=insightface):
+# insightface==0.7.3
+# onnxruntime==1.21.0
+# onnx>=1.16.0
+# GPU production image uses apps/face/requirements-gpu.txt (onnxruntime-gpu) via Dockerfile.face.gpu

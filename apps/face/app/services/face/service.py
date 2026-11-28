@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from typing import Any, Protocol
 
 from app.core.settings import get_settings
 from app.services.face.mock_engine import MockFaceEngine, compare_embeddings, decode_base64_image
+
+logger = logging.getLogger(__name__)
 
 
 class FaceEngine(Protocol):
@@ -48,9 +51,14 @@ def get_engine() -> FaceEngine:
         eng = MockFaceEngine(device=device)
     try:
         eng.load()
-    except Exception:
+    except Exception as exc:
         # Leave loaded=False; /ready will reflect failure when FACE_REQUIRE_MODEL=true
-        pass
+        logger.exception(
+            "Face engine load failed engine=%s device=%s: %s",
+            engine_name,
+            device,
+            exc,
+        )
     return eng
 
 

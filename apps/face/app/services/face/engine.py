@@ -93,18 +93,30 @@ class InsightFaceEngine:
 
     def __init__(self, device: str | None = None, triton: TritonFaceClient | None = None) -> None:
         settings = get_settings()
-        self.device = (device or _active_device() or "cpu").strip()
+        requested = (device or _active_device() or "cpu").strip()
+        self.requested_device = requested
+        self.device = requested
         self.model_version = settings.face_model_name or "buffalo_l"
         self._triton = triton or TritonFaceClient()
         self._loaded = False
+        self._load_error: str | None = None
 
     @property
     def loaded(self) -> bool:
         return self._loaded
 
+    @property
+    def load_error(self) -> str | None:
+        return self._load_error
+
     def load(self) -> None:
         self._get_app(det_size=get_settings().face_detect_det_size)
-        self._loaded = True
+        if not self._loaded:
+            raise RuntimeError(self._load_error or "InsightFace model failed to load")
+
+    def _insightface_root(self) -> Optional[str]:
+        root = (get_settings().face_insightface_root or "").strip()
+        return root or None
 
     def _get_app(self, *, det_size: int):
         from insightface.app import FaceAnalysis
@@ -114,16 +126,32 @@ class InsightFaceEngine:
         key = f"{device}:{size}"
         cached = _face_apps.get(key)
         if cached is not None:
+            self._loaded = True
             return cached
         with _face_app_lock:
             cached = _face_apps.get(key)
             if cached is not None:
+                self._loaded = True
                 return cached
             providers, ctx_id = _resolve_providers_and_ctx(device)
+            # CUDA requested but runtime unusable → either fail hard or soft CPU
+            if device.lower().startswith("cuda") and ctx_id < 0:
+                if not get_settings().face_allow_cpu_fallback:
+                    self._loaded = False
+                    self._load_error = (
+                        "FACE_DEVICE is cuda but CUDAExecutionProvider / nvidia-smi unavailable"
+                    )
+                    raise RuntimeError(self._load_error)
+                self.device = "cpu"
+                device = "cpu"
+                key = f"cpu:{size}"
             provider_options: Optional[List[dict]] = None
             if ctx_id >= 0 and providers and providers[0] == "CUDAExecutionProvider":
                 provider_options = [{"device_id": ctx_id}, {}]
             kwargs: dict = {"name": self.model_version, "providers": providers}
+            root = self._insightface_root()
+            if root:
+                kwargs["root"] = root
             if provider_options is not None:
                 kwargs["provider_options"] = provider_options
             try:
@@ -131,13 +159,27 @@ class InsightFaceEngine:
                 app.prepare(ctx_id=ctx_id, det_size=(size, size))
             except Exception as exc:
                 if ctx_id < 0:
+                    self._loaded = False
+                    self._load_error = str(exc)
                     raise
+                if not get_settings().face_allow_cpu_fallback:
+                    self._loaded = False
+                    self._load_error = f"CUDA InsightFace init failed: {exc}"
+                    raise RuntimeError(self._load_error) from exc
                 logger.warning("CUDA InsightFace init failed (%s); CPU fallback", exc)
-                app = FaceAnalysis(name=self.model_version, providers=["CPUExecutionProvider"])
+                cpu_kwargs: dict = {
+                    "name": self.model_version,
+                    "providers": ["CPUExecutionProvider"],
+                }
+                if root:
+                    cpu_kwargs["root"] = root
+                app = FaceAnalysis(**cpu_kwargs)
                 app.prepare(ctx_id=-1, det_size=(size, size))
+                self.device = "cpu"
                 key = f"cpu:{size}"
             _face_apps[key] = app
             self._loaded = True
+            self._load_error = None
             return app
 
     def detect(self, image_bytes: bytes, *, det_size: int | None = None) -> dict[str, Any]:

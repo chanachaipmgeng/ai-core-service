@@ -8,6 +8,7 @@ export type PanelId =
   | "gateway"
   | "face"
   | "vision"
+  | "train"
   | "registry";
 
 export type CoreProcess = {
@@ -81,9 +82,10 @@ export const CORE_PROCESSES: CoreProcess[] = [
 
 export const CONSOLE_PANELS: ConsolePanel[] = [
   { id: "overview", title: "Overview", path: "/", processId: null },
-  { id: "gateway", title: "Gateway", path: "/gateway", processId: "gateway" },
-  { id: "face", title: "Face", path: "/face", processId: "face" },
-  { id: "vision", title: "Vision", path: "/vision", processId: "vision" },
+  { id: "face", title: "Face lab", path: "/face", processId: "face" },
+  { id: "vision", title: "Vision lab", path: "/vision", processId: "vision" },
+  { id: "gateway", title: "Voice / LLM", path: "/gateway", processId: "gateway" },
+  { id: "train", title: "Train lab", path: "/train", processId: "registry" },
   { id: "registry", title: "Registry", path: "/registry", processId: "registry" },
   { id: "settings", title: "Settings", path: "/settings", processId: null },
 ];

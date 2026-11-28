@@ -1,4 +1,4 @@
-"""Minimal httpx client stub for ai-core-service (Phase 1 gateway + Phase 2 face)."""
+"""Minimal httpx client stub for ai-core-service (gateway + face + vision)."""
 
 from __future__ import annotations
 
@@ -15,9 +15,11 @@ class AiCoreClient:
         *,
         timeout: float = 60.0,
         face_base_url: str | None = None,
+        vision_base_url: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.face_base_url = (face_base_url or base_url).rstrip("/")
+        self.vision_base_url = (vision_base_url or base_url).rstrip("/")
         self.api_key = api_key
         self._client = httpx.Client(timeout=timeout, headers={"X-API-Key": api_key})
 
@@ -176,6 +178,67 @@ class AiCoreClient:
             .json()
         )
 
+    def vision_models(self) -> dict[str, Any]:
+        return self._client.get(f"{self.vision_base_url}/v1/vision/models").raise_for_status().json()
+
+    def vision_detect(
+        self,
+        image: bytes,
+        *,
+        filename: str = "frame.jpg",
+        content_type: str = "image/jpeg",
+        model_id: str | None = None,
+        confidence: float | None = None,
+        iou: float | None = None,
+        imgsz: int | None = None,
+        classes: str | None = None,
+    ) -> dict[str, Any]:
+        files = {"file": (filename, image, content_type)}
+        data: dict[str, str] = {}
+        if model_id:
+            data["modelId"] = model_id
+        if confidence is not None:
+            data["confidence"] = str(confidence)
+        if iou is not None:
+            data["iou"] = str(iou)
+        if imgsz is not None:
+            data["imgsz"] = str(imgsz)
+        if classes:
+            data["classes"] = classes
+        return (
+            self._client.post(
+                f"{self.vision_base_url}/v1/vision/detect",
+                data=data or None,
+                files=files,
+            )
+            .raise_for_status()
+            .json()
+        )
+
+    def vision_detect_batch(
+        self,
+        images: list[bytes],
+        *,
+        content_type: str = "image/jpeg",
+        model_id: str | None = None,
+        confidence: float | None = None,
+    ) -> dict[str, Any]:
+        files = [("files", (f"f{i}.jpg", frame, content_type)) for i, frame in enumerate(images)]
+        data: dict[str, str] = {}
+        if model_id:
+            data["modelId"] = model_id
+        if confidence is not None:
+            data["confidence"] = str(confidence)
+        return (
+            self._client.post(
+                f"{self.vision_base_url}/v1/vision/detect/batch",
+                data=data or None,
+                files=files,
+            )
+            .raise_for_status()
+            .json()
+        )
+
 
 class AsyncAiCoreClient:
     def __init__(
@@ -185,9 +248,11 @@ class AsyncAiCoreClient:
         *,
         timeout: float = 60.0,
         face_base_url: str | None = None,
+        vision_base_url: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.face_base_url = (face_base_url or base_url).rstrip("/")
+        self.vision_base_url = (vision_base_url or base_url).rstrip("/")
         self._client = httpx.AsyncClient(timeout=timeout, headers={"X-API-Key": api_key})
 
     async def aclose(self) -> None:
@@ -236,6 +301,23 @@ class AsyncAiCoreClient:
         resp = await self._client.post(
             f"{self.face_base_url}/v1/vision/face/compare",
             json={"embeddingA": embedding_a, "embeddingB": embedding_b, "threshold": threshold},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def vision_detect(self, image: bytes, **kwargs: Any) -> dict[str, Any]:
+        filename = str(kwargs.get("filename", "frame.jpg"))
+        content_type = str(kwargs.get("content_type", "image/jpeg"))
+        files = {"file": (filename, image, content_type)}
+        data: dict[str, str] = {}
+        if kwargs.get("model_id"):
+            data["modelId"] = str(kwargs["model_id"])
+        if kwargs.get("confidence") is not None:
+            data["confidence"] = str(kwargs["confidence"])
+        resp = await self._client.post(
+            f"{self.vision_base_url}/v1/vision/detect",
+            data=data or None,
+            files=files,
         )
         resp.raise_for_status()
         return resp.json()

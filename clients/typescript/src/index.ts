@@ -1,4 +1,4 @@
-/** Minimal fetch client stub for ai-core-service (Phase 1 gateway + Phase 2 face). */
+/** Minimal fetch client stub for ai-core-service (gateway + face + vision). */
 
 export type LlmMessage = { role: "user" | "assistant" | "model" | "system"; content: string };
 
@@ -12,15 +12,25 @@ export type GenerateOptions = {
 
 export type FaceBBox = { x: number; y: number; width: number; height: number; score: number };
 
+export type VisionDetection = {
+  bbox: [number, number, number, number] | number[];
+  confidence: number;
+  label: string;
+  classId: number;
+  trackId?: number;
+};
+
 export class AiCoreClient {
   private readonly faceBaseUrl: string;
+  private readonly visionBaseUrl: string;
 
   constructor(
     private readonly baseUrl: string,
     private readonly apiKey: string,
-    opts: { faceBaseUrl?: string } = {},
+    opts: { faceBaseUrl?: string; visionBaseUrl?: string } = {},
   ) {
     this.faceBaseUrl = (opts.faceBaseUrl ?? baseUrl).replace(/\/$/, "");
+    this.visionBaseUrl = (opts.visionBaseUrl ?? baseUrl).replace(/\/$/, "");
   }
 
   private headers(extra?: Record<string, string>): HeadersInit {
@@ -185,6 +195,65 @@ export class AiCoreClient {
       body: JSON.stringify({ embeddingA, embeddingB, threshold }),
     });
     if (!res.ok) throw new Error(`faceCompare ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async visionModels(): Promise<{
+    defaultModelId: string;
+    engine: string;
+    models: Array<{ id: string; engine: string; path?: string; available: boolean; default: boolean }>;
+  }> {
+    const res = await fetch(`${this.visionBaseUrl}/v1/vision/models`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`visionModels ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async visionDetect(
+    file: Blob,
+    opts: {
+      filename?: string;
+      modelId?: string;
+      confidence?: number;
+      iou?: number;
+      imgsz?: number;
+      classes?: string;
+    } = {},
+  ): Promise<{ width: number; height: number; modelId: string; detections: VisionDetection[] }> {
+    const form = new FormData();
+    form.append("file", file, opts.filename ?? "frame.jpg");
+    if (opts.modelId) form.append("modelId", opts.modelId);
+    if (opts.confidence != null) form.append("confidence", String(opts.confidence));
+    if (opts.iou != null) form.append("iou", String(opts.iou));
+    if (opts.imgsz != null) form.append("imgsz", String(opts.imgsz));
+    if (opts.classes) form.append("classes", opts.classes);
+    const res = await fetch(`${this.visionBaseUrl}/v1/vision/detect`, {
+      method: "POST",
+      headers: { "X-API-Key": this.apiKey },
+      body: form,
+    });
+    if (!res.ok) throw new Error(`visionDetect ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async visionDetectBatch(
+    files: Blob[],
+    opts: { modelId?: string; confidence?: number } = {},
+  ): Promise<{
+    modelId: string;
+    results: Array<{ width: number; height: number; modelId: string; detections: VisionDetection[] }>;
+  }> {
+    const form = new FormData();
+    files.forEach((f, i) => form.append("files", f, `f${i}.jpg`));
+    if (opts.modelId) form.append("modelId", opts.modelId);
+    if (opts.confidence != null) form.append("confidence", String(opts.confidence));
+    const res = await fetch(`${this.visionBaseUrl}/v1/vision/detect/batch`, {
+      method: "POST",
+      headers: { "X-API-Key": this.apiKey },
+      body: form,
+    });
+    if (!res.ok) throw new Error(`visionDetectBatch ${res.status}: ${await res.text()}`);
     return res.json();
   }
 }

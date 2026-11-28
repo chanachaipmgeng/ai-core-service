@@ -1,16 +1,18 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.2.0
+  version: 0.3.0
   description: |
-    Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088
-    and Phase 2 face-inference on :8089.
-    Product grounding, galleries, and tenant match stay in consumer apps.
+    Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
+    Phase 2 face-inference on :8089, and Phase 2B vision-inference (YOLO detect) on :8090.
+    Product grounding, galleries, pipelines, and tenant match stay in consumer apps.
 servers:
   - url: http://localhost:8088
     description: Phase 1 gateway (llm / stt / tts / text embeddings)
   - url: http://localhost:8089
     description: Phase 2 face-inference
+  - url: http://localhost:8090
+    description: Phase 2B vision-inference (YOLO / object detect)
 security:
   - ApiKeyAuth: []
 tags:
@@ -20,6 +22,7 @@ tags:
   - name: tts
   - name: embeddings
   - name: face
+  - name: vision
 paths:
   /health:
     get:
@@ -36,6 +39,7 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/HealthOut"
                   - $ref: "#/components/schemas/FaceHealthOut"
+                  - $ref: "#/components/schemas/VisionHealthOut"
   /ready:
     get:
       tags: [health]
@@ -51,6 +55,7 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/ReadyOut"
                   - $ref: "#/components/schemas/FaceReadyOut"
+                  - $ref: "#/components/schemas/VisionReadyOut"
         "503":
           $ref: "#/components/responses/Error"
   /v1/llm/generate:
@@ -343,6 +348,114 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FaceCompareResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/vision/models:
+    get:
+      tags: [vision]
+      summary: List default / known vision model ids (local paths only)
+      operationId: visionModels
+      servers:
+        - url: http://localhost:8090
+      responses:
+        "200":
+          description: Model catalog snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisionModelsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/vision/detect:
+    post:
+      tags: [vision]
+      summary: Run object detection on a single image (YOLO-shaped boxes)
+      operationId: visionDetect
+      servers:
+        - url: http://localhost:8090
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                modelId:
+                  type: string
+                  description: Weight id or filename stem (default VISION_DEFAULT_MODEL)
+                confidence:
+                  type: number
+                  description: Min confidence threshold
+                iou:
+                  type: number
+                  description: NMS IoU threshold
+                imgsz:
+                  type: integer
+                  description: Inference input size
+                classes:
+                  type: string
+                  description: Optional comma-separated class names or ids to keep
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VisionDetectJsonRequest"
+      responses:
+        "200":
+          description: Detections
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisionDetectResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/vision/detect/batch:
+    post:
+      tags: [vision]
+      summary: Run object detection on multiple images (no cross-frame tracker)
+      operationId: visionDetectBatch
+      servers:
+        - url: http://localhost:8090
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  minItems: 1
+                modelId:
+                  type: string
+                confidence:
+                  type: number
+                iou:
+                  type: number
+                imgsz:
+                  type: integer
+                classes:
+                  type: string
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VisionDetectBatchJsonRequest"
+      responses:
+        "200":
+          description: Per-image detections
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisionDetectBatchResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "400":
@@ -683,3 +796,139 @@ components:
           type: number
         threshold:
           type: number
+    VisionHealthOut:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: vision
+        device:
+          type: string
+    VisionReadyOut:
+      type: object
+      required: [ready, modelLoaded, device]
+      properties:
+        ready:
+          type: boolean
+        modelLoaded:
+          type: boolean
+        device:
+          type: string
+        engine:
+          type: string
+        modelId:
+          type: string
+    VisionDetection:
+      type: object
+      required: [bbox, confidence, label, classId]
+      properties:
+        bbox:
+          type: array
+          items:
+            type: number
+          minItems: 4
+          maxItems: 4
+          description: "[x1, y1, x2, y2] in original image pixels"
+        confidence:
+          type: number
+        label:
+          type: string
+        classId:
+          type: integer
+        trackId:
+          type: integer
+          description: Reserved; unset for stateless HTTP detect
+    VisionDetectJsonRequest:
+      type: object
+      required: [imageBase64]
+      properties:
+        imageBase64:
+          type: string
+        modelId:
+          type: string
+        confidence:
+          type: number
+        iou:
+          type: number
+        imgsz:
+          type: integer
+        classes:
+          type: array
+          items:
+            type: string
+          description: Optional class name or id filters
+    VisionDetectResponse:
+      type: object
+      required: [width, height, modelId, detections]
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+        modelId:
+          type: string
+        detections:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisionDetection"
+    VisionDetectBatchJsonRequest:
+      type: object
+      required: [imagesBase64]
+      properties:
+        imagesBase64:
+          type: array
+          items:
+            type: string
+          minItems: 1
+        modelId:
+          type: string
+        confidence:
+          type: number
+        iou:
+          type: number
+        imgsz:
+          type: integer
+        classes:
+          type: array
+          items:
+            type: string
+    VisionDetectBatchResponse:
+      type: object
+      required: [modelId, results]
+      properties:
+        modelId:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisionDetectResponse"
+    VisionModelInfo:
+      type: object
+      required: [id, engine]
+      properties:
+        id:
+          type: string
+        engine:
+          type: string
+        path:
+          type: string
+        available:
+          type: boolean
+        default:
+          type: boolean
+    VisionModelsResponse:
+      type: object
+      required: [defaultModelId, engine, models]
+      properties:
+        defaultModelId:
+          type: string
+        engine:
+          type: string
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisionModelInfo"

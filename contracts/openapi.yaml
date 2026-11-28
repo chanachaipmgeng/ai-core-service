@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
-    Phase 2 face-inference on :8089, and Phase 2B vision-inference (YOLO detect) on :8090.
+    Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
+    and Phase 2C model-registry + training stub on :8091.
     Product grounding, galleries, pipelines, and tenant match stay in consumer apps.
 servers:
   - url: http://localhost:8088
@@ -13,6 +14,8 @@ servers:
     description: Phase 2 face-inference
   - url: http://localhost:8090
     description: Phase 2B vision-inference (YOLO / object detect)
+  - url: http://localhost:8091
+    description: Phase 2C model-registry + training stub
 security:
   - ApiKeyAuth: []
 tags:
@@ -23,6 +26,8 @@ tags:
   - name: embeddings
   - name: face
   - name: vision
+  - name: models
+  - name: train
 paths:
   /health:
     get:
@@ -40,6 +45,7 @@ paths:
                   - $ref: "#/components/schemas/HealthOut"
                   - $ref: "#/components/schemas/FaceHealthOut"
                   - $ref: "#/components/schemas/VisionHealthOut"
+                  - $ref: "#/components/schemas/RegistryHealthOut"
   /ready:
     get:
       tags: [health]
@@ -56,6 +62,7 @@ paths:
                   - $ref: "#/components/schemas/ReadyOut"
                   - $ref: "#/components/schemas/FaceReadyOut"
                   - $ref: "#/components/schemas/VisionReadyOut"
+                  - $ref: "#/components/schemas/RegistryReadyOut"
         "503":
           $ref: "#/components/responses/Error"
   /v1/llm/generate:
@@ -458,6 +465,240 @@ paths:
                 $ref: "#/components/schemas/VisionDetectBatchResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/models:
+    get:
+      tags: [models]
+      summary: List registered model keys and current versions
+      operationId: listModels
+      servers:
+        - url: http://localhost:8091
+      responses:
+        "200":
+          description: Model list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/models/register:
+    post:
+      tags: [models]
+      summary: Register a weight artifact (upload or metadata-only)
+      operationId: registerModel
+      servers:
+        - url: http://localhost:8091
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [modelKey, version]
+              properties:
+                modelKey:
+                  type: string
+                version:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+                storageUri:
+                  type: string
+                sha256:
+                  type: string
+                classList:
+                  type: string
+                  description: Optional comma-separated class names
+                activate:
+                  type: boolean
+                  default: false
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelRegisterJsonRequest"
+      responses:
+        "201":
+          description: Registered version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelVersionEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/models/{modelKey}:
+    get:
+      tags: [models]
+      summary: List versions for a model key
+      operationId: getModel
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Model detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/models/{modelKey}/versions/{version}/activate:
+    post:
+      tags: [models]
+      summary: Mark a version as current for the model key
+      operationId: activateModelVersion
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Activated version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelVersionEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/models/{modelKey}/versions/{version}/artifact:
+    get:
+      tags: [models]
+      summary: Download version artifact bytes
+      operationId: downloadModelArtifact
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Artifact blob
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/train/jobs:
+    get:
+      tags: [train]
+      summary: List training stub jobs
+      operationId: listTrainJobs
+      servers:
+        - url: http://localhost:8091
+      responses:
+        "200":
+          description: Jobs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainJobListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [train]
+      summary: Create a training stub job (no GPU)
+      operationId: createTrainJob
+      servers:
+        - url: http://localhost:8091
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrainJobCreateRequest"
+      responses:
+        "201":
+          description: Job created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/train/jobs/{jobId}:
+    get:
+      tags: [train]
+      summary: Get training stub job
+      operationId: getTrainJob
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/train/jobs/{jobId}/cancel:
+    post:
+      tags: [train]
+      summary: Cancel a queued/running training stub job
+      operationId: cancelTrainJob
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cancelled job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
         "400":
           $ref: "#/components/responses/Error"
 components:
@@ -932,3 +1173,163 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/VisionModelInfo"
+    RegistryHealthOut:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: registry
+        backend:
+          type: string
+    RegistryReadyOut:
+      type: object
+      required: [ready, backend]
+      properties:
+        ready:
+          type: boolean
+        backend:
+          type: string
+        dataDir:
+          type: string
+    ModelVersionEntry:
+      type: object
+      required: [modelKey, version, isCurrent]
+      properties:
+        modelKey:
+          type: string
+        version:
+          type: string
+        sha256:
+          type: string
+        storageUri:
+          type: string
+        fileSizeBytes:
+          type: integer
+        classList:
+          type: array
+          items:
+            type: string
+        metrics:
+          type: object
+          additionalProperties: true
+        isCurrent:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    ModelSummary:
+      type: object
+      required: [modelKey, currentVersion, versionCount]
+      properties:
+        modelKey:
+          type: string
+        currentVersion:
+          type: string
+        versionCount:
+          type: integer
+    ModelListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelSummary"
+    ModelDetailResponse:
+      type: object
+      required: [modelKey, currentVersion, versions]
+      properties:
+        modelKey:
+          type: string
+        currentVersion:
+          type: string
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelVersionEntry"
+    ModelRegisterJsonRequest:
+      type: object
+      required: [modelKey, version]
+      properties:
+        modelKey:
+          type: string
+        version:
+          type: string
+        storageUri:
+          type: string
+        sha256:
+          type: string
+        classList:
+          type: array
+          items:
+            type: string
+        metrics:
+          type: object
+          additionalProperties: true
+        activate:
+          type: boolean
+          default: false
+        artifactBase64:
+          type: string
+          description: Optional raw or data-URL base64 weight bytes
+    TrainJobCreateRequest:
+      type: object
+      properties:
+        modelKey:
+          type: string
+        baseVersion:
+          type: string
+        datasetUri:
+          type: string
+        epochs:
+          type: integer
+          default: 1
+        imgsz:
+          type: integer
+          default: 640
+        notes:
+          type: string
+    TrainJob:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, completed, failed, cancelled]
+        modelKey:
+          type: string
+        baseVersion:
+          type: string
+        datasetUri:
+          type: string
+        epochs:
+          type: integer
+        imgsz:
+          type: integer
+        notes:
+          type: string
+        metrics:
+          type: object
+          additionalProperties: true
+        error:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TrainJobListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrainJob"

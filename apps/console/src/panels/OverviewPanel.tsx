@@ -1,8 +1,32 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { fetchMgmtStatus, pingProcess, type ProcessPing } from "../services/api";
 import { CORE_PROCESSES, type ProcessId } from "../services/catalog";
 import { useSettings } from "../state/SettingsContext";
+
+const LIVE_LABS = [
+  {
+    to: "/face",
+    title: "Face lab",
+    blurb: "Camera enroll · scan/match · quality · multi-frame liveness",
+  },
+  {
+    to: "/vision",
+    title: "Vision lab",
+    blurb: "Camera / upload detect with bounding boxes",
+  },
+  {
+    to: "/gateway",
+    title: "Voice / LLM",
+    blurb: "Mic → STT → LLM → TTS converse loop",
+  },
+  {
+    to: "/train",
+    title: "Train lab",
+    blurb: "Create / poll / cancel model training jobs",
+  },
+] as const;
 
 export function OverviewPanel() {
   const { settings } = useSettings();
@@ -79,6 +103,18 @@ export function OverviewPanel() {
         }
       />
       {err ? <p className="error">{err}</p> : null}
+
+      <div className="grid cols-4" style={{ marginBottom: "1rem" }}>
+        {LIVE_LABS.map((lab) => (
+          <Link key={lab.to} to={lab.to} className="card lab-card">
+            <h2>{lab.title}</h2>
+            <p className="hint" style={{ margin: 0 }}>
+              {lab.blurb}
+            </p>
+          </Link>
+        ))}
+      </div>
+
       <div className="grid cols-4">
         {CORE_PROCESSES.map((p) => {
           const s = status[p.id];

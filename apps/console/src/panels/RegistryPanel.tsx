@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
@@ -128,8 +129,11 @@ export function RegistryPanel() {
     <>
       <PageHeader
         title="Registry"
-        subtitle="Register/activate artifacts and train jobs — same registry API products dual-write via AI_CORE_REGISTRY_URL."
+        subtitle="Register/activate artifacts — same registry API products dual-write via AI_CORE_REGISTRY_URL. Interactive training lives in Train lab."
       />
+      <p className="hint" style={{ marginBottom: "1rem" }}>
+        Prefer <Link to="/train">Train lab</Link> for job create / poll / cancel UI. This panel keeps artifact register + a quick train shortcut.
+      </p>
       <div className="grid cols-2">
         <div className="card">
           <h2>Register / activate</h2>

@@ -15,8 +15,17 @@ VISION_ENGINE=mock CORE_API_KEYS=test-vision-key PYTHONPATH=apps/vision \
   python3 -m pytest apps/vision/tests -q -o pythonpath=apps/vision
 
 echo "== registry tests =="
-REGISTRY_BACKEND=mock CORE_API_KEYS=test-registry-key TRAIN_STUB_DURATION_MS=50 \
+REGISTRY_BACKEND=mock TRAIN_BACKEND=stub CORE_API_KEYS=test-registry-key TRAIN_STUB_DURATION_MS=50 \
   PYTHONPATH=apps/registry \
   python3 -m pytest apps/registry/tests -q -o pythonpath=apps/registry
+
+if [[ -f apps/console/package.json ]]; then
+  echo "== console unit tests =="
+  (
+    cd apps/console
+    if [[ ! -d node_modules ]]; then npm install --no-fund --no-audit; fi
+    npm test
+  )
+fi
 
 echo "All tests passed."

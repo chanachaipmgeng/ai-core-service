@@ -17,6 +17,7 @@ async def health() -> RegistryHealthOut:
         status="ok",
         service="registry",
         backend=settings.registry_backend,
+        trainBackend=settings.train_backend,
     )
 
 
@@ -24,5 +25,12 @@ async def health() -> RegistryHealthOut:
 async def ready() -> RegistryReadyOut:
     settings = get_settings()
     backend = (settings.registry_backend or "mock").strip().lower()
-    data_dir = settings.registry_data_dir if backend == "fs" else None
-    return RegistryReadyOut(ready=True, backend=backend, dataDir=data_dir)
+    data_dir = (
+        settings.registry_data_dir if backend in ("fs", "s3") else None
+    )
+    return RegistryReadyOut(
+        ready=True,
+        backend=backend,
+        dataDir=data_dir,
+        trainBackend=settings.train_backend,
+    )

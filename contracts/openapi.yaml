@@ -1,11 +1,12 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
-    and Phase 2C model-registry + training stub on :8091.
+    Phase 2C/2D model-registry + train (stub|ultralytics) + object store (mock|fs|s3) on :8091,
+    and Ops Console on :8092.
     Product grounding, galleries, pipelines, and tenant match stay in consumer apps.
 servers:
   - url: http://localhost:8088
@@ -15,7 +16,9 @@ servers:
   - url: http://localhost:8090
     description: Phase 2B vision-inference (YOLO / object detect)
   - url: http://localhost:8091
-    description: Phase 2C model-registry + training stub
+    description: Phase 2C/2D model-registry + training
+  - url: http://localhost:8092
+    description: Ops Console (static SPA)
 security:
   - ApiKeyAuth: []
 tags:
@@ -1185,6 +1188,8 @@ components:
           example: registry
         backend:
           type: string
+        trainBackend:
+          type: string
     RegistryReadyOut:
       type: object
       required: [ready, backend]
@@ -1194,6 +1199,8 @@ components:
         backend:
           type: string
         dataDir:
+          type: string
+        trainBackend:
           type: string
     ModelVersionEntry:
       type: object

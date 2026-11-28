@@ -14,11 +14,22 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8091
 
-    # mock | fs
+    # mock | fs | s3
     registry_backend: str = "mock"
     registry_data_dir: str = "./data/registry"
+    # S3 / MinIO (REGISTRY_BACKEND=s3)
+    registry_s3_endpoint: str = ""
+    registry_s3_bucket: str = "ai-core-registry"
+    registry_s3_access_key: str = ""
+    registry_s3_secret_key: str = ""
+    registry_s3_region: str = "us-east-1"
+    # stub | ultralytics
+    train_backend: str = "stub"
     # Stub training job duration before completed (CI uses ~50ms)
     train_stub_duration_ms: int = 50
+    train_work_dir: str = "./data/registry/train_work"
+    train_auto_register: bool = True
+    train_auto_activate: bool = False
 
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}

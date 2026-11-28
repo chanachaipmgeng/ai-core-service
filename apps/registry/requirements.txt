@@ -1,2 +1,4 @@
 # Registry process deps. Core FastAPI stack comes from repo root requirements.txt.
-# No GPU / Ultralytics — mock and filesystem backends only.
+# Optional: object store + real train (not required for REGISTRY_BACKEND=mock / TRAIN_BACKEND=stub).
+# boto3>=1.35.0
+# ultralytics>=8.3.0

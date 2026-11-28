@@ -32,8 +32,13 @@ class ModelVersionEntry(BaseModel):
     fileSizeBytes: int | None = None
     classList: list[str] | None = None
     metrics: dict[str, Any] | None = None
+    framework: str | None = None
+    task: str | None = None
     isCurrent: bool = False
     createdAt: str | None = None
+    # Populated when REGISTRY_MATERIALIZE_DIR is set and activate/deploy ran
+    materializedPath: str | None = None
+    materializeDetail: str | None = None
 
 
 class ModelSummary(BaseModel):
@@ -59,8 +64,35 @@ class ModelRegisterJsonRequest(BaseModel):
     sha256: str | None = None
     classList: list[str] | None = None
     metrics: dict[str, Any] | None = None
+    framework: str | None = None
+    task: str | None = None
     activate: bool = False
     artifactBase64: str | None = None
+
+
+class ModelDeployRequest(BaseModel):
+    version: str | None = None
+    activate: bool = True
+
+
+class ModelDeployResponse(BaseModel):
+    modelKey: str
+    version: str
+    isCurrent: bool = False
+    materialized: bool = False
+    materializedPath: str | None = None
+    metaPath: str | None = None
+    reloadNotified: bool = False
+    detail: str | None = None
+    entry: ModelVersionEntry | None = None
+
+
+class DatasetStageResponse(BaseModel):
+    datasetId: str
+    datasetUri: str
+    bytes: int
+    path: str | None = None
+    createdAt: str | None = None
 
 
 class TrainJobCreateRequest(BaseModel):

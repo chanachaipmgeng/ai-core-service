@@ -1,5 +1,6 @@
 # Vision process deps. Core FastAPI stack comes from repo root requirements.txt.
 # Ultralytics / onnxruntime are optional — CI uses VISION_ENGINE=mock.
+# GPU production image uses apps/vision/requirements-gpu.txt via Dockerfile.vision.gpu
 numpy>=1.26.0
 opencv-python-headless>=4.10.0
 # ultralytics>=8.3.0

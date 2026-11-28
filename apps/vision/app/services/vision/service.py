@@ -77,7 +77,11 @@ def get_engine() -> VisionEngine:
             providers=settings.onnx_provider_list(),
         )
     else:
-        eng = MockVisionEngine(device=device, default_model=settings.vision_default_model)
+        eng = MockVisionEngine(
+            device=device,
+            default_model=settings.vision_default_model,
+            models_dir=settings.vision_models_dir,
+        )
 
     try:
         eng.load()

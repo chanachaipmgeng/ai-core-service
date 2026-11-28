@@ -18,10 +18,12 @@ def client(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("VISION_ENGINE", "mock")
     monkeypatch.setenv("CORE_API_KEYS", "test-vision-key")
     from app.core.settings import get_settings
+    from app.services.vision.queue import reset_vision_queue_for_tests
     from app.services.vision.service import reset_engine_cache
 
     get_settings.cache_clear()
     reset_engine_cache()
+    reset_vision_queue_for_tests()
 
     from app.main import app
 
@@ -30,6 +32,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
 
     get_settings.cache_clear()
     reset_engine_cache()
+    reset_vision_queue_for_tests()
 
 
 @pytest.fixture()

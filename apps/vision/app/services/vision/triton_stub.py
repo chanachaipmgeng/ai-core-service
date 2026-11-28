@@ -1,6 +1,8 @@
-"""Triton YOLO client seam — stub only for Phase 2B scaffold.
+"""Triton YOLO client seam — stub only (deferred; ADR-008).
 
-IVAP-style ``predict_yolo`` can replace this later without changing HTTP contracts.
+Real Triton clients stay in products (IVAP) until a later shared cutover.
+When ``VISION_TRITON_URL`` is set, ``predict_yolo`` still returns ``None`` so
+callers fall through to the local Ultralytics/ONNX engine.
 """
 
 from __future__ import annotations

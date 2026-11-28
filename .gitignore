@@ -14,4 +14,4 @@ clients/typescript/dist/
 *.wav
 *.mp3
 .DS_Store
-data/
+artifacts-verify/

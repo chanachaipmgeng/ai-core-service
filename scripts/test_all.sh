@@ -19,6 +19,10 @@ REGISTRY_BACKEND=mock TRAIN_BACKEND=stub CORE_API_KEYS=test-registry-key TRAIN_S
   PYTHONPATH=apps/registry \
   python3 -m pytest apps/registry/tests -q -o pythonpath=apps/registry
 
+echo "== mgmt tests =="
+CORE_API_KEYS=test-mgmt-key PYTHONPATH=apps/mgmt \
+  python3 -m pytest apps/mgmt/tests -q -o pythonpath=apps/mgmt
+
 if [[ -f apps/console/package.json ]]; then
   echo "== console unit tests =="
   (

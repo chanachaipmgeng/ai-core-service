@@ -1,0 +1,6 @@
+# Face process deps. Core FastAPI stack comes from repo root requirements.txt.
+# InsightFace stack is optional — CI uses FACE_ENGINE=mock.
+numpy>=1.26.0
+opencv-python-headless>=4.10.0
+# insightface>=0.7.3
+# onnxruntime>=1.19.0

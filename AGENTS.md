@@ -1,6 +1,7 @@
 # AGENTS.md — ai-core-service
 
-Shared AI core for product repos. Phase 1 = CPU gateway. Phase 2 = face-inference process.
+Shared AI core for product repos. Phase 1 = CPU gateway. Phase 2 = face-inference.
+Phase 2B = vision-inference (YOLO detect).
 
 ## Layout
 
@@ -8,6 +9,7 @@ Shared AI core for product repos. Phase 1 = CPU gateway. Phase 2 = face-inferenc
 |---|---|
 | `apps/gateway` | FastAPI process (llm + stt/tts + text embeddings) on **:8088** |
 | `apps/face` | FastAPI process (detect/embed/quality/liveness/compare) on **:8089** |
+| `apps/vision` | FastAPI process (YOLO detect / batch / models) on **:8090** |
 | `contracts/openapi.yaml` | HTTP contract SoT |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
@@ -15,13 +17,16 @@ Shared AI core for product repos. Phase 1 = CPU gateway. Phase 2 = face-inferenc
 
 ## Hard constraints
 
-- Do **not** put product prompts, GraphRAG, Neo4j, YOLO, tenant galleries, or tenant RBAC here
+- Do **not** put product prompts, GraphRAG, Neo4j, tenant galleries, pipeline ROI/PPE,
+  or tenant RBAC here
+- YOLO / object detect belongs only in `apps/vision` — never in gateway or face images
 - Gemini cascade / cooldown lives in `app/services/llm/cascade.py` — keep Pro / retired `2.5-*` text ids out of default fallbacks
 - `EMBEDDING_PROVIDER=google` must **never** silent-fallback to local 64-d
 - Face embeddings must always be length **512** (`buffalo_l`)
 - Auth is service `X-API-Key` only
-- Consumer cutover is a separate change in product repos (future `AI_CORE_FACE_URL` + key)
-- CI uses `FACE_ENGINE=mock` — do not require CUDA/weights for pytest
+- Consumer cutover is a separate change in product repos
+  (`AI_CORE_FACE_URL` / `AI_CORE_VISION_URL` + key)
+- CI uses `FACE_ENGINE=mock` and `VISION_ENGINE=mock` — no CUDA/weights for pytest
 
 ## Commands
 
@@ -36,16 +41,25 @@ pip install -r apps/face/requirements.txt   # numpy/opencv; insightface optional
 FACE_ENGINE=mock PYTHONPATH=apps/face pytest apps/face/tests -q
 cd apps/face && FACE_ENGINE=mock PYTHONPATH=. uvicorn app.main:app --port 8089
 
+# vision (mock)
+pip install -r apps/vision/requirements.txt
+VISION_ENGINE=mock PYTHONPATH=apps/vision pytest apps/vision/tests -q
+cd apps/vision && VISION_ENGINE=mock PYTHONPATH=. uvicorn app.main:app --port 8090
+
 bash scripts/test_all.sh
 ```
 
-Docker face overlay:
+Docker overlays:
 
 ```bash
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.face.yml up --build
+docker compose -f deploy/docker-compose.yml \
+  -f deploy/docker-compose.face.yml \
+  -f deploy/docker-compose.vision.yml up --build
 ```
 
 ## Porting notes
 
 - Phase 1 logic from `AI_Portfolio` (gemini / stt / tts / embeddings)
 - Phase 2 face logic from Sentinel `face_engine` / quality / liveness / GPU queue and IVAP `ivap_vision` FaceRecognizer (local InsightFace; Triton stub only)
+- Phase 2B vision from IVAP `YOLODetector` / `YOLODetectionAdapter` (ultralytics) and Sentinel `people_yolo` (onnxruntime); Triton YOLO stub only

@@ -1,0 +1,7 @@
+# Vision process deps. Core FastAPI stack comes from repo root requirements.txt.
+# Ultralytics / onnxruntime are optional — CI uses VISION_ENGINE=mock.
+numpy>=1.26.0
+opencv-python-headless>=4.10.0
+# ultralytics>=8.3.0
+# onnxruntime>=1.19.0
+# torch  # install the wheel matching your CUDA / CPU target separately

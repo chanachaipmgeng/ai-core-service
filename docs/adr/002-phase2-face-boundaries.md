@@ -25,7 +25,7 @@ Phase 2 ships a **separate** FastAPI process `apps/face` on port **8089**:
 
 - Company galleries, 1:N identify, enroll writeback, check-in, JWT, `company_id` match
 - Consumer cutover (Sentinel / IVAP) — document future flag `AI_CORE_FACE_URL` + key only
-- YOLO / `vision-inference`, model-registry, training-worker
+- YOLO / `vision-inference` (see ADR-003), model-registry, training-worker
 
 OpenAPI in `contracts/openapi.yaml` remains the contract SoT for both gateway and face.
 

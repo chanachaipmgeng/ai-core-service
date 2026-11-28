@@ -7,6 +7,14 @@ export default defineConfig({
     host: "0.0.0.0",
     port: 8092,
     proxy: {
+      "/v1": {
+        target: "http://127.0.0.1:8093",
+        changeOrigin: true,
+      },
+      "/health": {
+        target: "http://127.0.0.1:8093",
+        changeOrigin: true,
+      },
       "/proxy/gateway": {
         target: "http://127.0.0.1:8088",
         changeOrigin: true,

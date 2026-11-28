@@ -1,7 +1,7 @@
 [project]
 name = "ai-core-service"
-version = "0.1.0"
-description = "Shared AI core services: llm-gateway, tts-stt, embedding-service"
+version = "0.2.0"
+description = "Shared AI core: llm-gateway, tts-stt, embeddings, face-inference"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115.0",
@@ -10,14 +10,20 @@ dependencies = [
   "pydantic>=2.9.0",
   "pydantic-settings>=2.6.0",
   "python-multipart>=0.0.12",
+  "numpy>=1.26.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3.0", "pytest-asyncio>=0.24.0", "anyio>=4.6.0"]
+face = ["opencv-python-headless>=4.10.0", "insightface>=0.7.3", "onnxruntime>=1.19.0"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# Run gateway and face suites separately (both packages are named `app`):
+#   PYTHONPATH=apps/gateway pytest apps/gateway/tests
+#   PYTHONPATH=apps/face pytest apps/face/tests
+# Or: bash scripts/test_all.sh
 testpaths = ["apps/gateway/tests"]
 pythonpath = ["apps/gateway"]
 

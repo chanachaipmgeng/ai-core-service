@@ -13,7 +13,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = console aggreg
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
 | `apps/mgmt` | Management BFF on **:8093** (status + `/v1/core/*` proxy) |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.5.0) |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.6.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
 | `deploy/` | Dockerfiles + compose |
@@ -33,6 +33,9 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = console aggreg
 - Registry S3 + train GPU: `docker-compose.registry.minio.yml` + `Dockerfile.registry.gpu`
   (`docs/ops/registry-s3.md`); `/ready` probes `storeOk` / `trainOk` when REQUIRE_* flags set
 - One-shot NVIDIA bring-up: `docs/ops/oneshot-runtime.md`
+- Ready-model loop: activate/deploy materializes into `REGISTRY_MATERIALIZE_DIR`
+  (shared `/models`); `POST /v1/datasets/stage`; console Promote & smoke; no GraphRAG/galleries
+- Triton in core remains stub-only (ADR-008)
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo
 

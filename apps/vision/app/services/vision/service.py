@@ -62,6 +62,7 @@ def get_engine() -> VisionEngine:
             nms_threshold=settings.vision_nms_threshold,
             imgsz=settings.vision_imgsz,
             triton_url=settings.vision_triton_url,
+            allow_cpu_fallback=settings.vision_allow_cpu_fallback,
         )
     elif engine_name == "onnx":
         from app.services.vision.onnx_engine import OnnxVisionEngine

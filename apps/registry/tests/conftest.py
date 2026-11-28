@@ -8,8 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 os.environ["REGISTRY_BACKEND"] = "mock"
+os.environ["TRAIN_BACKEND"] = "stub"
 os.environ["CORE_API_KEYS"] = "test-registry-key"
 os.environ["TRAIN_STUB_DURATION_MS"] = "50"
+os.environ["REGISTRY_REQUIRE_STORE"] = "false"
+os.environ["TRAIN_REQUIRE_ENGINE"] = "false"
 
 
 @pytest.fixture()

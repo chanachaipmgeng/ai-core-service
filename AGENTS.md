@@ -28,6 +28,11 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = console aggreg
 - CI uses mock/stub — no CUDA, boto3, or ultralytics required for pytest
 - Face prod GPU: `deploy/Dockerfile.face.gpu` + `docker-compose.face.gpu.yml` (see `docs/ops/face-gpu.md`);
   keep `FACE_ENGINE=mock` for pytest; `/ready` must reflect real `modelLoaded` / `engine`
+- Vision prod GPU: `Dockerfile.vision.gpu` + `docker-compose.vision.gpu.yml` (`docs/ops/vision-gpu.md`);
+  keep `VISION_ENGINE=mock` for pytest; `/ready` truthful when `VISION_REQUIRE_MODEL=true`
+- Registry S3 + train GPU: `docker-compose.registry.minio.yml` + `Dockerfile.registry.gpu`
+  (`docs/ops/registry-s3.md`); `/ready` probes `storeOk` / `trainOk` when REQUIRE_* flags set
+- One-shot NVIDIA bring-up: `docs/ops/oneshot-runtime.md`
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo
 

@@ -43,5 +43,7 @@ and vision.
 
 - Three deployables: CPU gateway `:8088`, face `:8089`, vision `:8090`
   (`deploy/docker-compose.vision.yml`)
+- Prod GPU overlay: `Dockerfile.vision.gpu` + `docker-compose.vision.gpu.yml`
+  (`docs/ops/vision-gpu.md`); CI stays `VISION_ENGINE=mock`
 - Products keep local YOLO until a later cutover PR
 - Mock engine guarantees pytest without GPU or weight downloads

@@ -67,17 +67,29 @@ docker compose -f deploy/docker-compose.yml \
 
 Ops Console: `http://localhost:8092` · Mgmt: `http://localhost:8093` · MinIO (optional overlay): `:9001`
 
-### Face GPU (production InsightFace)
+### Face / vision / train GPU + MinIO (production)
 
-Default face image is **mock**. For CUDA buffalo_l on a GPU host:
+Default images are **mock/stub**. On an NVIDIA host, stack the GPU + MinIO overlays:
 
 ```bash
+# See docs/ops/oneshot-runtime.md for the full one-shot command
 docker compose -f deploy/docker-compose.yml \
-  -f deploy/docker-compose.face.yml \
-  -f deploy/docker-compose.face.gpu.yml up --build -d face
+  -f deploy/docker-compose.face.yml -f deploy/docker-compose.face.gpu.yml \
+  -f deploy/docker-compose.vision.yml -f deploy/docker-compose.vision.gpu.yml \
+  -f deploy/docker-compose.registry.yml -f deploy/docker-compose.registry.gpu.yml \
+  -f deploy/docker-compose.registry.minio.yml \
+  -f deploy/docker-compose.mgmt.yml -f deploy/docker-compose.console.yml \
+  up --build -d
 ```
 
-See [`docs/ops/face-gpu.md`](docs/ops/face-gpu.md). Products: `AI_CORE_FACE_URL` or `AI_CORE_MGMT_URL` + `AI_CORE_API_KEY`.
+| Doc | Topic |
+|---|---|
+| [`docs/ops/oneshot-runtime.md`](docs/ops/oneshot-runtime.md) | Bring up everything once + product `AI_CORE_*` |
+| [`docs/ops/face-gpu.md`](docs/ops/face-gpu.md) | InsightFace CUDA |
+| [`docs/ops/vision-gpu.md`](docs/ops/vision-gpu.md) | Ultralytics YOLO CUDA |
+| [`docs/ops/registry-s3.md`](docs/ops/registry-s3.md) | MinIO artifacts + ultralytics train |
+
+Products: `AI_CORE_MGMT_URL` (preferred) or process URLs + `AI_CORE_API_KEY`. Gateway live LLM/STT/TTS needs `GOOGLE_API_KEY`.
 
 ## Auth
 
@@ -89,7 +101,7 @@ Send `X-API-Key` matching `CORE_API_KEYS`. Optional `X-Tenant-Id` is logged only
 bash scripts/test_all.sh
 ```
 
-CI keeps `REGISTRY_BACKEND=mock` and `TRAIN_BACKEND=stub`.
+CI keeps `REGISTRY_BACKEND=mock`, `TRAIN_BACKEND=stub`, and face/vision `*_ENGINE=mock`.
 
 ## Clients
 

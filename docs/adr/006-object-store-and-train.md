@@ -30,14 +30,18 @@ Env: `REGISTRY_S3_ENDPOINT`, `REGISTRY_S3_BUCKET`, `REGISTRY_S3_ACCESS_KEY`,
 
 - HTTP stays on registry `/v1/train/jobs*`
 - `stub` — timed status machine (existing)
-- `ultralytics` — pull dataset URI (file:// or s3://), run YOLO train in a worker
-  thread/subprocess, register resulting weights into the registry store
+- `ultralytics` — pull dataset URI (file:// or s3:// via `REGISTRY_S3_*`), run YOLO train
+  on `TRAIN_DEVICE` in a worker thread, register resulting weights into the registry store
 - Job records persist to `REGISTRY_DATA_DIR/jobs.json` when a data dir is configured
+- Prod GPU image: `deploy/Dockerfile.registry.gpu` + `docker-compose.registry.gpu.yml`
 
 Products remain SoT for tenant catalogs; ai-core holds shared artifacts only.
+IVAP training worker stays product SoT until products opt into `/v1/train/*`.
 
 ## Consequences
 
 - Optional `boto3` / `ultralytics` deps for registry (not required for mock CI)
-- Compose can overlay MinIO + console for local ops
-- OpenAPI may advertise `backend` / `trainBackend` on health/ready
+- Compose overlays: MinIO (`docker-compose.registry.minio.yml`), train GPU, Ops Console
+- `/ready` reports `storeOk` / `trainOk`; `REGISTRY_REQUIRE_STORE` /
+  `TRAIN_REQUIRE_ENGINE` gate 503 in production profiles
+- One-shot NVIDIA recipe: `docs/ops/oneshot-runtime.md`

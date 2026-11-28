@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     # mock | fs | s3
     registry_backend: str = "mock"
     registry_data_dir: str = "./data/registry"
+    # When true, /ready returns 503 if fs/s3 store is not usable.
+    registry_require_store: bool = False
     # S3 / MinIO (REGISTRY_BACKEND=s3)
     registry_s3_endpoint: str = ""
     registry_s3_bucket: str = "ai-core-registry"
@@ -25,6 +27,10 @@ class Settings(BaseSettings):
     registry_s3_region: str = "us-east-1"
     # stub | ultralytics
     train_backend: str = "stub"
+    # Ultralytics device: "cpu", "0", "cuda:0", etc.
+    train_device: str = "cpu"
+    # When true and TRAIN_BACKEND=ultralytics, /ready 503 until ultralytics imports.
+    train_require_engine: bool = False
     # Stub training job duration before completed (CI uses ~50ms)
     train_stub_duration_ms: int = 50
     train_work_dir: str = "./data/registry/train_work"

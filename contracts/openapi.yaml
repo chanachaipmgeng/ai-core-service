@@ -1202,6 +1202,15 @@ components:
           type: string
         trainBackend:
           type: string
+        storeOk:
+          type: boolean
+          description: fs/s3 store probe result (mock always true)
+        trainOk:
+          type: boolean
+          description: stub always true; ultralytics true when import succeeds
+        detail:
+          type: string
+          description: Human-readable reason when ready=false
     ModelVersionEntry:
       type: object
       required: [modelKey, version, isCurrent]

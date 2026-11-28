@@ -119,3 +119,56 @@ def test_detect_deterministic(client, auth_headers, tiny_png):
         files={"file": ("t.png", tiny_png, "image/png")},
     ).json()
     assert r1["detections"] == r2["detections"]
+
+
+def test_ready_ultralytics_requires_model(monkeypatch):
+    """When VISION_REQUIRE_MODEL=true and Ultralytics fails to load, /ready is 503."""
+    monkeypatch.setenv("VISION_ENGINE", "ultralytics")
+    monkeypatch.setenv("VISION_REQUIRE_MODEL", "true")
+    monkeypatch.setenv("VISION_ALLOW_CPU_FALLBACK", "false")
+    monkeypatch.setenv("CORE_API_KEYS", "test-vision-key")
+    monkeypatch.setenv("VISION_DEVICE", "cuda:0")
+
+    from app.core.settings import get_settings
+    from app.services.vision.service import reset_engine_cache
+
+    get_settings.cache_clear()
+    reset_engine_cache()
+
+    class _BrokenUltralytics:
+        name = "ultralytics"
+        model_id = "yolov8n"
+        device = "cuda:0"
+        loaded = False
+
+        def load(self, model_id=None) -> None:
+            raise RuntimeError("simulated CUDA / model failure")
+
+        def list_models(self):  # pragma: no cover
+            return []
+
+        def detect(self, *args, **kwargs):  # pragma: no cover
+            raise RuntimeError("not loaded")
+
+        def detect_batch(self, *args, **kwargs):  # pragma: no cover
+            raise RuntimeError("not loaded")
+
+    monkeypatch.setattr(
+        "app.services.vision.ultralytics_engine.UltralyticsVisionEngine",
+        lambda **kwargs: _BrokenUltralytics(),
+    )
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        resp = c.get("/ready")
+        assert resp.status_code == 503
+        detail = resp.json()["detail"]
+        assert detail["ready"] is False
+        assert detail["modelLoaded"] is False
+        assert detail["engine"] == "ultralytics"
+
+    get_settings.cache_clear()
+    reset_engine_cache()

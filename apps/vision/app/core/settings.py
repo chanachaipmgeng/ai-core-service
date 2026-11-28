@@ -19,7 +19,10 @@ class Settings(BaseSettings):
     vision_device: str = "cpu"
     vision_default_model: str = "yolov8n"
     vision_models_dir: str = "models"
+    # When true, /ready returns 503 until YOLO weights are loaded.
     vision_require_model: bool = False
+    # When false and VISION_DEVICE starts with cuda, refuse silent CPU fallback (prod GPU).
+    vision_allow_cpu_fallback: bool = True
     vision_confidence: float = 0.5
     vision_nms_threshold: float = 0.45
     vision_imgsz: int = 640

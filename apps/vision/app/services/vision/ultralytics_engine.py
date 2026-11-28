@@ -25,6 +25,15 @@ def _decode_bgr(image_bytes: bytes) -> np.ndarray:
     return frame
 
 
+def _cuda_available() -> bool:
+    try:
+        import torch
+
+        return bool(torch.cuda.is_available())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class UltralyticsVisionEngine:
     name = "ultralytics"
 
@@ -38,6 +47,7 @@ class UltralyticsVisionEngine:
         nms_threshold: float = 0.45,
         imgsz: int = 640,
         triton_url: str = "",
+        allow_cpu_fallback: bool = True,
     ) -> None:
         self.device = device or "cpu"
         self.default_model = default_model or "yolov8n"
@@ -45,6 +55,7 @@ class UltralyticsVisionEngine:
         self._confidence = float(confidence)
         self._nms_threshold = float(nms_threshold)
         self._imgsz = int(imgsz)
+        self._allow_cpu_fallback = bool(allow_cpu_fallback)
         self._model = None
         self._loaded_path: str | None = None
         self._loaded = False
@@ -60,6 +71,21 @@ class UltralyticsVisionEngine:
             return Path(self._loaded_path).stem
         return self.default_model
 
+    def _resolve_device(self) -> str:
+        device = (self.device or "cpu").strip() or "cpu"
+        if not device.lower().startswith("cuda"):
+            return device
+        if _cuda_available():
+            return device
+        if not self._allow_cpu_fallback:
+            raise RuntimeError(
+                "VISION_DEVICE is cuda but torch.cuda is unavailable "
+                "(VISION_ALLOW_CPU_FALLBACK=false)"
+            )
+        logger.warning("CUDA unavailable for Ultralytics; falling back to cpu")
+        self.device = "cpu"
+        return "cpu"
+
     def load(self, model_id: str | None = None) -> None:
         from ultralytics import YOLO
 
@@ -67,12 +93,22 @@ class UltralyticsVisionEngine:
         path = resolve_model_path(self.models_dir, mid, extensions=(".pt", ".onnx", ".engine"))
         # Ultralytics can download known names (yolov8n.pt) when file missing
         load_arg = str(path) if path.is_file() else (mid if mid.endswith(".pt") else f"{mid}.pt")
-        logger.info("Loading Ultralytics YOLO from %s on %s", load_arg, self.device)
+        device = self._resolve_device()
+        logger.info("Loading Ultralytics YOLO from %s on %s", load_arg, device)
         self._model = YOLO(load_arg)
         try:
-            self._model.to(self.device)
-        except Exception:  # noqa: BLE001
-            logger.warning("YOLO .to(%s) failed — leaving Ultralytics default device", self.device)
+            self._model.to(device)
+            self.device = device
+        except Exception as exc:  # noqa: BLE001
+            if device.lower().startswith("cuda") and not self._allow_cpu_fallback:
+                self._loaded = False
+                raise RuntimeError(f"YOLO .to({device}) failed: {exc}") from exc
+            logger.warning("YOLO .to(%s) failed (%s) — falling back to cpu", device, exc)
+            self.device = "cpu"
+            try:
+                self._model.to("cpu")
+            except Exception:  # noqa: BLE001
+                pass
         self._loaded_path = str(path) if path.is_file() else load_arg
         self._loaded = True
 

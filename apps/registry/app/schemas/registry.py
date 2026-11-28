@@ -19,6 +19,9 @@ class RegistryReadyOut(BaseModel):
     backend: str
     dataDir: str | None = None
     trainBackend: str | None = None
+    storeOk: bool | None = None
+    trainOk: bool | None = None
+    detail: str | None = None
 
 
 class ModelVersionEntry(BaseModel):

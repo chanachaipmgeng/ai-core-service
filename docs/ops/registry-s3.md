@@ -1,0 +1,52 @@
+# Registry — S3/MinIO artifacts + Ultralytics train
+
+Model-registry + train HTTP on **:8091** (`apps/registry`).
+
+| Mode | Compose | Backend | CI? |
+|---|---|---|---|
+| Mock + stub train | `docker-compose.registry.yml` | `mock` / `stub` | Yes |
+| FS artifacts | same + `REGISTRY_BACKEND=fs` | local disk | Dev |
+| **MinIO durable** | `+ docker-compose.registry.minio.yml` | `s3` | No |
+| **GPU train** | `+ docker-compose.registry.gpu.yml` | `TRAIN_BACKEND=ultralytics` | No |
+
+## MinIO overlay
+
+```bash
+docker compose -f deploy/docker-compose.yml \
+  -f deploy/docker-compose.registry.yml \
+  -f deploy/docker-compose.registry.minio.yml up --build -d
+```
+
+- API `:9000` · Console `:9001` (default `minioadmin` / `minioadmin`)
+- Registry env: `REGISTRY_BACKEND=s3`, `REGISTRY_S3_ENDPOINT=http://minio:9000`, `REGISTRY_REQUIRE_STORE=true`
+- Metadata index stays under `REGISTRY_DATA_DIR/index.json`; blobs at `s3://$BUCKET/blobs/{sha256}`
+
+## GPU train overlay
+
+```bash
+docker compose -f deploy/docker-compose.yml \
+  -f deploy/docker-compose.registry.yml \
+  -f deploy/docker-compose.registry.gpu.yml \
+  -f deploy/docker-compose.registry.minio.yml up --build -d
+```
+
+| Variable | Prod GPU default | Notes |
+|---|---|---|
+| `TRAIN_BACKEND` | `ultralytics` | CI keeps `stub` |
+| `TRAIN_DEVICE` | `0` | Ultralytics device id / `cuda:0` |
+| `TRAIN_REQUIRE_ENGINE` | `true` | `/ready` 503 if ultralytics missing |
+| `TRAIN_AUTO_REGISTER` | `true` | Writes weights into the store |
+
+### Dataset URIs
+
+- `file:///path/to/data.yaml` (or dataset dir with `data.yaml`)
+- `s3://bucket/prefix/` — pulled with the same `REGISTRY_S3_*` credentials (MinIO OK)
+
+IVAP training worker remains product SoT until products point jobs at `/v1/train/*`.
+
+### Verify
+
+```bash
+curl -s http://127.0.0.1:8091/ready
+# storeOk / trainOk true when REQUIRE_* flags set and probes pass
+```

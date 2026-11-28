@@ -1,4 +1,4 @@
-"""Minimal httpx client stub for ai-core-service Phase 1."""
+"""Minimal httpx client stub for ai-core-service (Phase 1 gateway + Phase 2 face)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,16 @@ import httpx
 
 
 class AiCoreClient:
-    def __init__(self, base_url: str, api_key: str, *, timeout: float = 60.0) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        *,
+        timeout: float = 60.0,
+        face_base_url: str | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.face_base_url = (face_base_url or base_url).rstrip("/")
         self.api_key = api_key
         self._client = httpx.Client(timeout=timeout, headers={"X-API-Key": api_key})
 
@@ -98,10 +106,88 @@ class AiCoreClient:
             .json()
         )
 
+    def face_detect(self, image: bytes, *, filename: str = "frame.jpg", content_type: str = "image/jpeg") -> dict[str, Any]:
+        files = {"file": (filename, image, content_type)}
+        return (
+            self._client.post(f"{self.face_base_url}/v1/vision/face/detect", files=files)
+            .raise_for_status()
+            .json()
+        )
+
+    def face_embed(
+        self,
+        image: bytes,
+        *,
+        filename: str = "frame.jpg",
+        content_type: str = "image/jpeg",
+        max_faces: int = 1,
+        pre_cropped: bool = False,
+    ) -> dict[str, Any]:
+        files = {"file": (filename, image, content_type)}
+        data = {"maxFaces": str(max_faces), "preCropped": "true" if pre_cropped else "false"}
+        return (
+            self._client.post(f"{self.face_base_url}/v1/vision/face/embed", data=data, files=files)
+            .raise_for_status()
+            .json()
+        )
+
+    def face_quality(
+        self,
+        image: bytes,
+        *,
+        filename: str = "frame.jpg",
+        content_type: str = "image/jpeg",
+        angle: str | None = None,
+    ) -> dict[str, Any]:
+        files = {"file": (filename, image, content_type)}
+        data = {"angle": angle} if angle else None
+        return (
+            self._client.post(f"{self.face_base_url}/v1/vision/face/quality", data=data, files=files)
+            .raise_for_status()
+            .json()
+        )
+
+    def face_liveness(
+        self,
+        frames: list[bytes],
+        *,
+        content_type: str = "image/jpeg",
+    ) -> dict[str, Any]:
+        files = [("files", (f"f{i}.jpg", frame, content_type)) for i, frame in enumerate(frames)]
+        return (
+            self._client.post(f"{self.face_base_url}/v1/vision/face/liveness", files=files)
+            .raise_for_status()
+            .json()
+        )
+
+    def face_compare(
+        self,
+        embedding_a: list[float],
+        embedding_b: list[float],
+        *,
+        threshold: float = 0.4,
+    ) -> dict[str, Any]:
+        return (
+            self._client.post(
+                f"{self.face_base_url}/v1/vision/face/compare",
+                json={"embeddingA": embedding_a, "embeddingB": embedding_b, "threshold": threshold},
+            )
+            .raise_for_status()
+            .json()
+        )
+
 
 class AsyncAiCoreClient:
-    def __init__(self, base_url: str, api_key: str, *, timeout: float = 60.0) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        *,
+        timeout: float = 60.0,
+        face_base_url: str | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.face_base_url = (face_base_url or base_url).rstrip("/")
         self._client = httpx.AsyncClient(timeout=timeout, headers={"X-API-Key": api_key})
 
     async def aclose(self) -> None:
@@ -125,6 +211,31 @@ class AsyncAiCoreClient:
         resp = await self._client.post(
             f"{self.base_url}/v1/embeddings",
             json={"texts": texts, "taskType": task_type},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def face_embed(self, image: bytes, **kwargs: Any) -> dict[str, Any]:
+        max_faces = int(kwargs.get("max_faces", 1))
+        pre_cropped = bool(kwargs.get("pre_cropped", False))
+        filename = str(kwargs.get("filename", "frame.jpg"))
+        content_type = str(kwargs.get("content_type", "image/jpeg"))
+        files = {"file": (filename, image, content_type)}
+        data = {"maxFaces": str(max_faces), "preCropped": "true" if pre_cropped else "false"}
+        resp = await self._client.post(f"{self.face_base_url}/v1/vision/face/embed", data=data, files=files)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def face_compare(
+        self,
+        embedding_a: list[float],
+        embedding_b: list[float],
+        *,
+        threshold: float = 0.4,
+    ) -> dict[str, Any]:
+        resp = await self._client.post(
+            f"{self.face_base_url}/v1/vision/face/compare",
+            json={"embeddingA": embedding_a, "embeddingB": embedding_b, "threshold": threshold},
         )
         resp.raise_for_status()
         return resp.json()

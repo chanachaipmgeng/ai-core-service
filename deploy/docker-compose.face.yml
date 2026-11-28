@@ -1,0 +1,25 @@
+# Face-inference process alongside (or instead of) the Phase 1 gateway.
+# Usage:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.face.yml up --build
+services:
+  face:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.face
+    ports:
+      - "8089:8089"
+    environment:
+      CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
+      FACE_ENGINE: ${FACE_ENGINE:-mock}
+      FACE_DEVICE: ${FACE_DEVICE:-cpu}
+      FACE_MODEL_NAME: ${FACE_MODEL_NAME:-buffalo_l}
+      FACE_REQUIRE_MODEL: ${FACE_REQUIRE_MODEL:-false}
+      FACE_GPU_WORKERS: ${FACE_GPU_WORKERS:-1}
+      FACE_GPU_QUEUE_SIZE: ${FACE_GPU_QUEUE_SIZE:-64}
+      HOST: 0.0.0.0
+      PORT: 8089
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8089/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5

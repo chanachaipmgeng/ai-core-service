@@ -1,0 +1,45 @@
+"""Service API-key auth for face-inference (same contract as gateway)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import Depends, Header, HTTPException, Request, status
+
+from app.core.settings import Settings, get_settings
+
+
+async def require_api_key(
+    request: Request,
+    x_api_key: Annotated[str | None, Header()] = None,
+    x_tenant_id: Annotated[str | None, Header()] = None,
+    settings: Settings = Depends(get_settings),
+) -> str:
+    request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    request.state.request_id = request_id
+    request.state.tenant_id = (x_tenant_id or "").strip() or None
+
+    keys = settings.api_keys()
+    if not keys:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=error_body("misconfigured", "CORE_API_KEYS is empty", 503, request_id),
+        )
+    if not x_api_key or x_api_key.strip() not in keys:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=error_body("unauthorized", "Invalid or missing X-API-Key", 401, request_id),
+        )
+    return x_api_key.strip()
+
+
+def error_body(code: str, message: str, status_code: int, request_id: str) -> dict:
+    return {
+        "error": {
+            "code": code,
+            "message": message,
+            "status": status_code,
+            "requestId": request_id,
+        }
+    }

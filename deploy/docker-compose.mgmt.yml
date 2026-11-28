@@ -1,0 +1,31 @@
+# Management BFF (:8093) — aggregate status + /v1/core/{process}/* proxy.
+# Upstream URLs default to host.docker.internal (published ports) so the BFF
+# works even when Docker bridge hairpin/CC networking is restricted.
+services:
+  mgmt:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.mgmt
+    ports:
+      - "8093:8093"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
+      PROXY_API_KEY: ${PROXY_API_KEY:-}
+      GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:8088}
+      FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
+      VISION_URL: ${VISION_URL:-http://host.docker.internal:8090}
+      REGISTRY_URL: ${REGISTRY_URL:-http://host.docker.internal:8091}
+      HOST: 0.0.0.0
+      PORT: 8093
+    depends_on:
+      - gateway
+      - face
+      - vision
+      - registry
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8093/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5

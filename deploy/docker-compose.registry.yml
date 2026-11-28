@@ -1,0 +1,30 @@
+# Model-registry + training stub alongside gateway / face / vision.
+# Usage:
+#   docker compose -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.face.yml \
+#     -f deploy/docker-compose.vision.yml \
+#     -f deploy/docker-compose.registry.yml up --build
+services:
+  registry:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.registry
+    ports:
+      - "8091:8091"
+    environment:
+      CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
+      REGISTRY_BACKEND: ${REGISTRY_BACKEND:-mock}
+      REGISTRY_DATA_DIR: ${REGISTRY_DATA_DIR:-/data/registry}
+      TRAIN_STUB_DURATION_MS: ${TRAIN_STUB_DURATION_MS:-50}
+      HOST: 0.0.0.0
+      PORT: 8091
+    volumes:
+      - registry_data:/data/registry
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  registry_data:

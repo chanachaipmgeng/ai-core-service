@@ -1,4 +1,4 @@
-"""Minimal httpx client stub for ai-core-service (gateway + face + vision)."""
+"""Minimal httpx client stub for ai-core-service (gateway + face + vision + registry)."""
 
 from __future__ import annotations
 
@@ -16,10 +16,12 @@ class AiCoreClient:
         timeout: float = 60.0,
         face_base_url: str | None = None,
         vision_base_url: str | None = None,
+        registry_base_url: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.face_base_url = (face_base_url or base_url).rstrip("/")
         self.vision_base_url = (vision_base_url or base_url).rstrip("/")
+        self.registry_base_url = (registry_base_url or base_url).rstrip("/")
         self.api_key = api_key
         self._client = httpx.Client(timeout=timeout, headers={"X-API-Key": api_key})
 
@@ -239,6 +241,65 @@ class AiCoreClient:
             .json()
         )
 
+    def list_models(self) -> dict[str, Any]:
+        return self._client.get(f"{self.registry_base_url}/v1/models").raise_for_status().json()
+
+    def get_model(self, model_key: str) -> dict[str, Any]:
+        return (
+            self._client.get(f"{self.registry_base_url}/v1/models/{model_key}")
+            .raise_for_status()
+            .json()
+        )
+
+    def register_model(self, body: dict[str, Any]) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/models/register", json=body)
+            .raise_for_status()
+            .json()
+        )
+
+    def activate_model_version(self, model_key: str, version: str) -> dict[str, Any]:
+        return (
+            self._client.post(
+                f"{self.registry_base_url}/v1/models/{model_key}/versions/{version}/activate"
+            )
+            .raise_for_status()
+            .json()
+        )
+
+    def download_model_artifact(self, model_key: str, version: str) -> bytes:
+        return (
+            self._client.get(
+                f"{self.registry_base_url}/v1/models/{model_key}/versions/{version}/artifact"
+            )
+            .raise_for_status()
+            .content
+        )
+
+    def create_train_job(self, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/train/jobs", json=body or {})
+            .raise_for_status()
+            .json()
+        )
+
+    def list_train_jobs(self) -> dict[str, Any]:
+        return self._client.get(f"{self.registry_base_url}/v1/train/jobs").raise_for_status().json()
+
+    def get_train_job(self, job_id: str) -> dict[str, Any]:
+        return (
+            self._client.get(f"{self.registry_base_url}/v1/train/jobs/{job_id}")
+            .raise_for_status()
+            .json()
+        )
+
+    def cancel_train_job(self, job_id: str) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/train/jobs/{job_id}/cancel")
+            .raise_for_status()
+            .json()
+        )
+
 
 class AsyncAiCoreClient:
     def __init__(
@@ -249,10 +310,12 @@ class AsyncAiCoreClient:
         timeout: float = 60.0,
         face_base_url: str | None = None,
         vision_base_url: str | None = None,
+        registry_base_url: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.face_base_url = (face_base_url or base_url).rstrip("/")
         self.vision_base_url = (vision_base_url or base_url).rstrip("/")
+        self.registry_base_url = (registry_base_url or base_url).rstrip("/")
         self._client = httpx.AsyncClient(timeout=timeout, headers={"X-API-Key": api_key})
 
     async def aclose(self) -> None:
@@ -319,5 +382,25 @@ class AsyncAiCoreClient:
             data=data or None,
             files=files,
         )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def list_models(self) -> dict[str, Any]:
+        resp = await self._client.get(f"{self.registry_base_url}/v1/models")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def register_model(self, body: dict[str, Any]) -> dict[str, Any]:
+        resp = await self._client.post(f"{self.registry_base_url}/v1/models/register", json=body)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def create_train_job(self, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        resp = await self._client.post(f"{self.registry_base_url}/v1/train/jobs", json=body or {})
+        resp.raise_for_status()
+        return resp.json()
+
+    async def get_train_job(self, job_id: str) -> dict[str, Any]:
+        resp = await self._client.get(f"{self.registry_base_url}/v1/train/jobs/{job_id}")
         resp.raise_for_status()
         return resp.json()

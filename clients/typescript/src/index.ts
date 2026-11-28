@@ -1,4 +1,4 @@
-/** Minimal fetch client stub for ai-core-service (gateway + face + vision). */
+/** Minimal fetch client stub for ai-core-service (gateway + face + vision + registry). */
 
 export type LlmMessage = { role: "user" | "assistant" | "model" | "system"; content: string };
 
@@ -20,17 +20,32 @@ export type VisionDetection = {
   trackId?: number;
 };
 
+export type ModelSummary = {
+  modelKey: string;
+  currentVersion: string;
+  versionCount: number;
+};
+
+export type TrainJob = {
+  jobId: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  modelKey?: string;
+  metrics?: Record<string, unknown>;
+};
+
 export class AiCoreClient {
   private readonly faceBaseUrl: string;
   private readonly visionBaseUrl: string;
+  private readonly registryBaseUrl: string;
 
   constructor(
     private readonly baseUrl: string,
     private readonly apiKey: string,
-    opts: { faceBaseUrl?: string; visionBaseUrl?: string } = {},
+    opts: { faceBaseUrl?: string; visionBaseUrl?: string; registryBaseUrl?: string } = {},
   ) {
     this.faceBaseUrl = (opts.faceBaseUrl ?? baseUrl).replace(/\/$/, "");
     this.visionBaseUrl = (opts.visionBaseUrl ?? baseUrl).replace(/\/$/, "");
+    this.registryBaseUrl = (opts.registryBaseUrl ?? baseUrl).replace(/\/$/, "");
   }
 
   private headers(extra?: Record<string, string>): HeadersInit {
@@ -254,6 +269,60 @@ export class AiCoreClient {
       body: form,
     });
     if (!res.ok) throw new Error(`visionDetectBatch ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async listModels(): Promise<{ items: ModelSummary[] }> {
+    const res = await fetch(`${this.registryBaseUrl}/v1/models`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`listModels ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async registerModel(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.registryBaseUrl}/v1/models/register`, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`registerModel ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async activateModelVersion(modelKey: string, version: string): Promise<Record<string, unknown>> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/models/${encodeURIComponent(modelKey)}/versions/${encodeURIComponent(version)}/activate`,
+      { method: "POST", headers: { "X-API-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`activateModelVersion ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async createTrainJob(body: Record<string, unknown> = {}): Promise<TrainJob> {
+    const res = await fetch(`${this.registryBaseUrl}/v1/train/jobs`, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`createTrainJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async getTrainJob(jobId: string): Promise<TrainJob> {
+    const res = await fetch(`${this.registryBaseUrl}/v1/train/jobs/${encodeURIComponent(jobId)}`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`getTrainJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async cancelTrainJob(jobId: string): Promise<TrainJob> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/train/jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST", headers: { "X-API-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`cancelTrainJob ${res.status}: ${await res.text()}`);
     return res.json();
   }
 }

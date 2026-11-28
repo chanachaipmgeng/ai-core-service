@@ -1,0 +1,36 @@
+# Vision-inference process alongside the Phase 1 gateway / Phase 2 face.
+# Usage:
+#   docker compose -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.face.yml \
+#     -f deploy/docker-compose.vision.yml up --build
+services:
+  vision:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.vision
+    ports:
+      - "8090:8090"
+    environment:
+      CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
+      VISION_ENGINE: ${VISION_ENGINE:-mock}
+      VISION_DEVICE: ${VISION_DEVICE:-cpu}
+      VISION_DEFAULT_MODEL: ${VISION_DEFAULT_MODEL:-yolov8n}
+      VISION_MODELS_DIR: ${VISION_MODELS_DIR:-/models}
+      VISION_REQUIRE_MODEL: ${VISION_REQUIRE_MODEL:-false}
+      VISION_CONFIDENCE: ${VISION_CONFIDENCE:-0.5}
+      VISION_NMS_THRESHOLD: ${VISION_NMS_THRESHOLD:-0.45}
+      VISION_IMGSZ: ${VISION_IMGSZ:-640}
+      VISION_GPU_WORKERS: ${VISION_GPU_WORKERS:-1}
+      VISION_GPU_QUEUE_SIZE: ${VISION_GPU_QUEUE_SIZE:-64}
+      HOST: 0.0.0.0
+      PORT: 8090
+    volumes:
+      - vision_models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  vision_models:

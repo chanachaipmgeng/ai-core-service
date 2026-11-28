@@ -11,12 +11,14 @@ class RegistryHealthOut(BaseModel):
     status: str = "ok"
     service: str = "registry"
     backend: str | None = None
+    trainBackend: str | None = None
 
 
 class RegistryReadyOut(BaseModel):
     ready: bool
     backend: str
     dataDir: str | None = None
+    trainBackend: str | None = None
 
 
 class ModelVersionEntry(BaseModel):

@@ -1,13 +1,14 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
-    Phase 2C/2D model-registry + train (stub|ultralytics) + object store (mock|fs|s3) on :8091,
-    and Ops Console on :8092.
-    Product grounding, galleries, pipelines, and tenant match stay in consumer apps.
+    Phase 2C/2D model-registry + train (stub|ultralytics) + object store (mock|fs|s3) +
+    dataset stage + activate→vision materialize on :8091, Ops Console on :8092, mgmt :8093.
+    Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
+    Product vision modelId must equal registry modelKey after activate/deploy.
 servers:
   - url: http://localhost:8088
     description: Phase 1 gateway (llm / stt / tts / text embeddings)
@@ -30,6 +31,7 @@ tags:
   - name: face
   - name: vision
   - name: models
+  - name: datasets
   - name: train
 paths:
   /health:
@@ -365,7 +367,7 @@ paths:
   /v1/vision/models:
     get:
       tags: [vision]
-      summary: List default / known vision model ids (local paths only)
+      summary: List vision model ids under VISION_MODELS_DIR (includes registry-materialized)
       operationId: visionModels
       servers:
         - url: http://localhost:8090
@@ -376,6 +378,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/VisionModelsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/vision/reload:
+    post:
+      tags: [vision]
+      summary: Drop cached engine and reload default weights (after registry materialize)
+      operationId: visionReload
+      servers:
+        - url: http://localhost:8090
+      responses:
+        "200":
+          description: Reloaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisionReloadResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /v1/vision/detect:
@@ -559,7 +577,7 @@ paths:
   /v1/models/{modelKey}/versions/{version}/activate:
     post:
       tags: [models]
-      summary: Mark a version as current for the model key
+      summary: Mark a version as current; materialize into VISION_MODELS_DIR when configured
       operationId: activateModelVersion
       servers:
         - url: http://localhost:8091
@@ -614,6 +632,80 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
+          $ref: "#/components/responses/Error"
+  /v1/models/{modelKey}/deploy:
+    post:
+      tags: [models]
+      summary: Activate (optional) + materialize weights into VISION_MODELS_DIR
+      description: |
+        Writes `{modelKey}.pt` (+ `.meta.json` with classList/metrics) under
+        `REGISTRY_MATERIALIZE_DIR` (shared with vision). Product detect `modelId`
+        must equal registry `modelKey`. Triton remains a stub seam — deferred.
+      operationId: deployModel
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelDeployRequest"
+      responses:
+        "200":
+          description: Deploy / materialize result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDeployResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/datasets/stage:
+    post:
+      tags: [datasets]
+      summary: Stage a zip or YOLO file tree → datasetUri for train jobs
+      description: Thin helper only — no annotate / RBAC / version CMS.
+      operationId: stageDataset
+      servers:
+        - url: http://localhost:8091
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Zip archive or single dataset blob
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                relativePaths:
+                  type: string
+                  description: Optional CSV of relative paths aligned with files[]
+      responses:
+        "201":
+          description: Staged dataset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetStageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
           $ref: "#/components/responses/Error"
   /v1/train/jobs:
     get:
@@ -1119,6 +1211,26 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/VisionDetection"
+        classList:
+          type: array
+          items:
+            type: string
+          description: Echoed from registry materialize sidecar when present
+        metrics:
+          type: object
+          additionalProperties: true
+    VisionReloadResponse:
+      type: object
+      required: [reloaded, engine]
+      properties:
+        reloaded:
+          type: boolean
+        engine:
+          type: string
+        modelId:
+          type: string
+        modelLoaded:
+          type: boolean
     VisionDetectBatchJsonRequest:
       type: object
       required: [imagesBase64]
@@ -1164,6 +1276,18 @@ components:
           type: boolean
         default:
           type: boolean
+        classList:
+          type: array
+          items:
+            type: string
+        version:
+          type: string
+        metrics:
+          type: object
+          additionalProperties: true
+        fromRegistry:
+          type: boolean
+          description: True when a materialize sidecar (.meta.json) was found
     VisionModelsResponse:
       type: object
       required: [defaultModelId, engine, models]
@@ -1232,11 +1356,21 @@ components:
         metrics:
           type: object
           additionalProperties: true
+        framework:
+          type: string
+          description: e.g. ultralytics | onnx
+        task:
+          type: string
+          description: e.g. detect | pose
         isCurrent:
           type: boolean
         createdAt:
           type: string
           format: date-time
+        materializedPath:
+          type: string
+        materializeDetail:
+          type: string
     ModelSummary:
       type: object
       required: [modelKey, currentVersion, versionCount]
@@ -1286,12 +1420,63 @@ components:
         metrics:
           type: object
           additionalProperties: true
+        framework:
+          type: string
+        task:
+          type: string
         activate:
           type: boolean
           default: false
         artifactBase64:
           type: string
           description: Optional raw or data-URL base64 weight bytes
+    ModelDeployRequest:
+      type: object
+      properties:
+        version:
+          type: string
+          description: Defaults to current version
+        activate:
+          type: boolean
+          default: true
+    ModelDeployResponse:
+      type: object
+      required: [modelKey, version]
+      properties:
+        modelKey:
+          type: string
+        version:
+          type: string
+        isCurrent:
+          type: boolean
+        materialized:
+          type: boolean
+        materializedPath:
+          type: string
+        metaPath:
+          type: string
+        reloadNotified:
+          type: boolean
+        detail:
+          type: string
+        entry:
+          $ref: "#/components/schemas/ModelVersionEntry"
+    DatasetStageResponse:
+      type: object
+      required: [datasetId, datasetUri, bytes]
+      properties:
+        datasetId:
+          type: string
+        datasetUri:
+          type: string
+          description: file:// or mock:// URI for POST /v1/train/jobs
+        bytes:
+          type: integer
+        path:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     TrainJobCreateRequest:
       type: object
       properties:

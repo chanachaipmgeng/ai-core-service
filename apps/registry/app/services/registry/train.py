@@ -28,6 +28,7 @@ class TrainJobStore:
         work_dir: str = "./data/registry/train_work",
         auto_register: bool = True,
         auto_activate: bool = False,
+        device: str = "cpu",
     ) -> None:
         self._lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
@@ -37,6 +38,7 @@ class TrainJobStore:
         self._work_dir = Path(work_dir)
         self._auto_register = auto_register
         self._auto_activate = auto_activate
+        self._device = device or "cpu"
         self._persist_path: Path | None = None
         if data_dir:
             root = Path(data_dir)
@@ -110,7 +112,9 @@ class TrainJobStore:
         try:
             if self._backend == "stub":
                 await asyncio.sleep(max(duration_ms, 0) / 1000.0)
-                metrics = get_runner("stub").run(job or {}, work_dir=self._work_dir)
+                metrics = get_runner("stub", device=self._device).run(
+                    job or {}, work_dir=self._work_dir
+                )
             else:
                 metrics = await asyncio.to_thread(self._run_ultralytics, job_id)
         except asyncio.CancelledError:
@@ -157,9 +161,10 @@ class TrainJobStore:
     def _run_ultralytics(self, job_id: str) -> dict[str, Any]:
         with self._lock:
             job = dict(self._jobs.get(job_id) or {})
+        job["device"] = job.get("device") or self._device
         work = make_temp_work(self._work_dir)
         try:
-            metrics = get_runner("ultralytics").run(job, work_dir=work)
+            metrics = get_runner("ultralytics", device=self._device).run(job, work_dir=work)
             weights = metrics.get("weightsPath")
             if weights:
                 kept = copy_weights_aside(str(weights), self._work_dir / "artifacts" / job_id)
@@ -233,6 +238,7 @@ def get_train_store() -> TrainJobStore:
             work_dir=settings.train_work_dir,
             auto_register=settings.train_auto_register,
             auto_activate=settings.train_auto_activate,
+            device=settings.train_device,
         )
     return _train_store
 

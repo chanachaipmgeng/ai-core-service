@@ -20,6 +20,50 @@ def test_ready(client):
     body = resp.json()
     assert body["ready"] is True
     assert body["backend"] == "mock"
+    assert body.get("storeOk") is True
+    assert body.get("trainOk") is True
+
+
+def test_ready_requires_ultralytics_engine(monkeypatch):
+    monkeypatch.setenv("REGISTRY_BACKEND", "mock")
+    monkeypatch.setenv("TRAIN_BACKEND", "ultralytics")
+    monkeypatch.setenv("TRAIN_REQUIRE_ENGINE", "true")
+    monkeypatch.setenv("CORE_API_KEYS", "test-registry-key")
+
+    from app.core.settings import get_settings
+    from app.services.registry.store import reset_store_cache
+    from app.services.registry.train import reset_train_store
+
+    get_settings.cache_clear()
+    reset_store_cache()
+    reset_train_store()
+
+    import builtins
+
+    real_import = builtins.__import__
+
+    def _block_ultralytics(name, *args, **kwargs):  # noqa: ANN001
+        if name == "ultralytics" or str(name).startswith("ultralytics."):
+            raise ImportError("blocked for test")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _block_ultralytics)
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        resp = c.get("/ready")
+        assert resp.status_code == 503
+        detail = resp.json()["detail"]
+        assert detail["ready"] is False
+        assert detail["trainOk"] is False
+        assert detail["trainBackend"] == "ultralytics"
+
+    get_settings.cache_clear()
+    reset_store_cache()
+    reset_train_store()
 
 
 def test_auth_required(client):

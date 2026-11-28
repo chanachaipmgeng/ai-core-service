@@ -1,0 +1,329 @@
+openapi: 3.1.0
+info:
+  title: AI Core Service
+  version: 0.1.0
+  description: |
+    Shared Phase 1 AI gateway — llm-gateway, tts-stt, embedding-service.
+    Product grounding/prompts stay in consumer apps.
+servers:
+  - url: http://localhost:8088
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: health
+  - name: llm
+  - name: stt
+  - name: tts
+  - name: embeddings
+paths:
+  /health:
+    get:
+      tags: [health]
+      security: []
+      summary: Liveness
+      operationId: getHealth
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthOut"
+  /ready:
+    get:
+      tags: [health]
+      security: []
+      summary: Readiness
+      operationId: getReady
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadyOut"
+  /v1/llm/generate:
+    post:
+      tags: [llm]
+      summary: Non-streaming generation
+      operationId: llmGenerate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmGenerateRequest"
+      responses:
+        "200":
+          description: Generated text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LlmGenerateResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "502":
+          $ref: "#/components/responses/Error"
+  /v1/llm/stream:
+    post:
+      tags: [llm]
+      summary: SSE token stream
+      operationId: llmStream
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LlmGenerateRequest"
+      responses:
+        "200":
+          description: text/event-stream with token/done/error events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/stt:
+    post:
+      tags: [stt]
+      summary: Speech-to-text
+      operationId: sttTranscribe
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                language:
+                  type: string
+                  enum: [en, th]
+                provider:
+                  type: string
+                  enum: [auto, gemini, whisper]
+                  default: auto
+      responses:
+        "200":
+          description: Transcript
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SttResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Error"
+  /v1/tts:
+    post:
+      tags: [tts]
+      summary: Text-to-speech
+      operationId: ttsSynthesize
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TtsRequest"
+      responses:
+        "200":
+          description: Audio bytes
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+          headers:
+            X-TTS-Provider:
+              schema:
+                type: string
+                enum: [gemini, elevenlabs]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Error"
+  /v1/embeddings:
+    post:
+      tags: [embeddings]
+      summary: Text embeddings
+      operationId: embedTexts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbeddingsRequest"
+      responses:
+        "200":
+          description: Vectors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  responses:
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+  schemas:
+    HealthOut:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+    ReadyOut:
+      type: object
+      required: [status, providers]
+      properties:
+        status:
+          type: string
+          example: ready
+        providers:
+          type: object
+          additionalProperties:
+            type: boolean
+    LlmMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant, model, system]
+        content:
+          type: string
+    LlmGenerateRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/LlmMessage"
+          minItems: 1
+        system:
+          type: string
+        mode:
+          type: string
+          enum: [answer, light]
+          default: answer
+        temperature:
+          type: number
+          default: 0.2
+        maxOutputTokens:
+          type: integer
+          default: 1024
+        model:
+          type: string
+          description: Optional primary model override
+    LlmGenerateResponse:
+      type: object
+      required: [text, model, provider]
+      properties:
+        text:
+          type: string
+        model:
+          type: string
+        provider:
+          type: string
+          example: gemini
+    SttResponse:
+      type: object
+      required: [text, provider]
+      properties:
+        text:
+          type: string
+        provider:
+          type: string
+          enum: [gemini, whisper]
+        model:
+          type: string
+        language:
+          type: string
+          nullable: true
+    TtsRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+        locale:
+          type: string
+          default: en
+        provider:
+          type: string
+          enum: [gemini, elevenlabs]
+          description: Sticky provider for a Speak turn
+        voiceId:
+          type: string
+    EmbeddingsRequest:
+      type: object
+      required: [texts]
+      properties:
+        texts:
+          type: array
+          items:
+            type: string
+          minItems: 1
+        taskType:
+          type: string
+          enum: [RETRIEVAL_DOCUMENT, RETRIEVAL_QUERY]
+          default: RETRIEVAL_DOCUMENT
+    EmbeddingsResponse:
+      type: object
+      required: [vectors, dims, model, provider]
+      properties:
+        vectors:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+        dims:
+          type: integer
+        model:
+          type: string
+        provider:
+          type: string
+          enum: [google, local]
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, status, requestId]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            status:
+              type: integer
+            requestId:
+              type: string

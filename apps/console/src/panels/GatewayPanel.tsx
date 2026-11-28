@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
 
@@ -9,12 +10,42 @@ export function GatewayPanel() {
   const [out, setOut] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [streamBuf, setStreamBuf] = useState("");
 
   async function runGenerate() {
     setBusy(true);
     setErr("");
+    setStreamBuf("");
     try {
-      const body = await apiJson<{ text: string; model: string }>(settings, "gateway", "/v1/llm/generate", {
+      const body = await apiJson<{ text: string; model: string; provider?: string }>(
+        settings,
+        "gateway",
+        "/v1/llm/generate",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: [{ role: "user", content: prompt }],
+            mode: "light",
+            maxOutputTokens: 256,
+          }),
+        },
+      );
+      setOut(JSON.stringify(body, null, 2));
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runStream() {
+    setBusy(true);
+    setErr("");
+    setOut("");
+    setStreamBuf("");
+    try {
+      const res = await apiFetch(settings, "gateway", "/v1/llm/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -23,7 +54,18 @@ export function GatewayPanel() {
           maxOutputTokens: 256,
         }),
       });
-      setOut(JSON.stringify(body, null, 2));
+      if (!res.ok) throw new ApiError(`stream ${res.status}`, res.status, await res.text());
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No stream body");
+      const dec = new TextDecoder();
+      let acc = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += dec.decode(value, { stream: true });
+        setStreamBuf(acc);
+      }
+      setOut(acc || "(empty stream)");
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
     } finally {
@@ -35,7 +77,7 @@ export function GatewayPanel() {
     setBusy(true);
     setErr("");
     try {
-      const body = await apiJson<{ dims: number; model: string; provider: string }>(
+      const body = await apiJson<{ dims: number; model: string; provider: string; vectors?: number[][] }>(
         settings,
         "gateway",
         "/v1/embeddings",
@@ -45,7 +87,11 @@ export function GatewayPanel() {
           body: JSON.stringify({ texts: [embedText], taskType: "RETRIEVAL_QUERY" }),
         },
       );
-      setOut(JSON.stringify(body, null, 2));
+      const preview = {
+        ...body,
+        vectors: body.vectors?.map((v) => `[${v.length} dims, head=${v.slice(0, 4).map((x) => x.toFixed(3)).join(", ")}…]`),
+      };
+      setOut(JSON.stringify(preview, null, 2));
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
     } finally {
@@ -96,8 +142,14 @@ export function GatewayPanel() {
 
   return (
     <>
-      <h1>Gateway</h1>
-      <p className="sub">LLM generate, embeddings, TTS, and STT against :8088.</p>
+      <PageHeader
+        title="Gateway"
+        subtitle="Real calls to /v1/llm, /v1/embeddings, /v1/tts, /v1/stt — identical paths products hit via AI_CORE_GATEWAY_URL."
+      />
+      <p className="hint" style={{ marginBottom: "1rem" }}>
+        Without <code>GOOGLE_API_KEY</code> / provider keys, LLM/TTS/STT return structured 503s (product
+        behavior). Embeddings auto-fall back to local 64-d.
+      </p>
       <div className="grid cols-2">
         <div className="card">
           <h2>LLM / TTS</h2>
@@ -109,7 +161,10 @@ export function GatewayPanel() {
             <button className="btn" type="button" disabled={busy} onClick={() => void runGenerate()}>
               Generate
             </button>
-            <button className="btn secondary" type="button" disabled={busy} onClick={() => void runTts()}>
+            <button className="btn secondary" type="button" disabled={busy} onClick={() => void runStream()}>
+              Stream
+            </button>
+            <button className="btn warm" type="button" disabled={busy} onClick={() => void runTts()}>
               Speak (TTS)
             </button>
           </div>
@@ -137,6 +192,12 @@ export function GatewayPanel() {
         </div>
       </div>
       {err ? <p className="error">{err}</p> : null}
+      {streamBuf ? (
+        <div className="card" style={{ marginTop: "1rem" }}>
+          <h2>Stream buffer</h2>
+          <div className="pre">{streamBuf}</div>
+        </div>
+      ) : null}
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2>Response</h2>
         <div className="pre">{out || "—"}</div>

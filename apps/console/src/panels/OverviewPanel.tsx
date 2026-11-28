@@ -1,55 +1,103 @@
 import { useCallback, useEffect, useState } from "react";
-import { pingProcess } from "../services/api";
+import { PageHeader } from "../components/PageHeader";
+import { fetchMgmtStatus, pingProcess, type ProcessPing } from "../services/api";
 import { CORE_PROCESSES, type ProcessId } from "../services/catalog";
 import { useSettings } from "../state/SettingsContext";
 
-type Ping = { ok: boolean; health: unknown; ready: unknown; error?: string };
-
 export function OverviewPanel() {
   const { settings } = useSettings();
-  const [status, setStatus] = useState<Record<ProcessId, Ping | null>>({
+  const [status, setStatus] = useState<Record<ProcessId, ProcessPing | null>>({
     gateway: null,
     face: null,
     vision: null,
     registry: null,
   });
+  const [source, setSource] = useState<"mgmt" | "direct">("direct");
   const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    const entries = await Promise.all(
-      CORE_PROCESSES.map(async (p) => [p.id, await pingProcess(settings, p.id)] as const),
-    );
-    setStatus(Object.fromEntries(entries) as Record<ProcessId, Ping>);
-    setLoading(false);
+    setErr("");
+    try {
+      if (settings.useMgmt) {
+        try {
+          const agg = await fetchMgmtStatus(settings);
+          if (agg) {
+            const next: Record<ProcessId, ProcessPing | null> = {
+              gateway: null,
+              face: null,
+              vision: null,
+              registry: null,
+            };
+            for (const p of agg.processes) {
+              next[p.id] = {
+                ok: p.ok,
+                health: p.health,
+                ready: p.ready,
+                latencyMs: p.latencyMs,
+                error: p.error || undefined,
+              };
+            }
+            setStatus(next);
+            setSource("mgmt");
+            return;
+          }
+        } catch (e) {
+          setErr(e instanceof Error ? e.message : String(e));
+        }
+      }
+      const entries = await Promise.all(
+        CORE_PROCESSES.map(async (p) => [p.id, await pingProcess(settings, p.id)] as const),
+      );
+      setStatus(Object.fromEntries(entries) as Record<ProcessId, ProcessPing>);
+      setSource("direct");
+    } finally {
+      setLoading(false);
+    }
   }, [settings]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
+  const allUp = CORE_PROCESSES.every((p) => status[p.id]?.ok);
+
   return (
     <>
-      <h1>Overview</h1>
-      <p className="sub">Health and readiness for every registered core process.</p>
-      <div className="row" style={{ marginBottom: "1rem" }}>
-        <button className="btn" type="button" onClick={() => void refresh()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
+      <PageHeader
+        title="Overview"
+        subtitle="Live health for every AI-core process — via management BFF when enabled (same contract as AI_CORE_*_URL + X-API-Key)."
+        actions={
+          <>
+            <span className={`pill ${allUp ? "ok" : "warn"}`}>{allUp ? "all up" : "degraded"}</span>
+            <span className="meta">via {source}</span>
+            <button className="btn" type="button" onClick={() => void refresh()} disabled={loading}>
+              {loading ? "Refreshing…" : "Refresh"}
+            </button>
+          </>
+        }
+      />
+      {err ? <p className="error">{err}</p> : null}
       <div className="grid cols-4">
         {CORE_PROCESSES.map((p) => {
           const s = status[p.id];
           const ok = s?.ok;
           return (
-            <div className="card" key={p.id}>
+            <div className={`card status-card ${ok ? "ok" : s == null ? "" : "bad"}`} key={p.id}>
               <h2>
                 {p.name}{" "}
                 <span className={`pill ${ok ? "ok" : "bad"}`}>
                   {s == null ? "…" : ok ? "up" : "down"}
                 </span>
               </h2>
-              <div className="pre">{JSON.stringify({ health: s?.health, ready: s?.ready, error: s?.error }, null, 2)}</div>
+              <div className="latency">
+                {p.productEnvHint}
+                {s?.latencyMs != null ? ` · ${s.latencyMs} ms` : ""}
+              </div>
+              <div className="pre" style={{ marginTop: "0.75rem" }}>
+                {JSON.stringify({ health: s?.health, ready: s?.ready, error: s?.error }, null, 2)}
+              </div>
             </div>
           );
         })}

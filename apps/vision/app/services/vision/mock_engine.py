@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from pathlib import Path
 from typing import Any
+
+from app.services.vision.model_meta import load_model_meta
 
 
 # COCO-80 subset used for synthetic labels
@@ -61,9 +64,16 @@ def _filter_dets(dets: list[dict[str, Any]], classes: list[str] | None) -> list[
 class MockVisionEngine:
     name = "mock"
 
-    def __init__(self, *, device: str = "cpu", default_model: str = "yolov8n") -> None:
+    def __init__(
+        self,
+        *,
+        device: str = "cpu",
+        default_model: str = "yolov8n",
+        models_dir: str = "models",
+    ) -> None:
         self.device = device or "cpu"
         self.default_model = default_model or "yolov8n"
+        self.models_dir = models_dir
         self._loaded = True
 
     @property
@@ -74,19 +84,50 @@ class MockVisionEngine:
     def model_id(self) -> str:
         return self.default_model
 
-    def load(self) -> None:
+    def load(self, model_id: str | None = None) -> None:
+        _ = model_id
         self._loaded = True
 
     def list_models(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "id": self.default_model,
-                "engine": self.name,
-                "path": None,
-                "available": True,
-                "default": True,
-            }
-        ]
+        found: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        root = Path(self.models_dir)
+        if root.is_dir():
+            for p in sorted(root.glob("*")):
+                if p.suffix.lower() not in {".pt", ".onnx", ".engine"}:
+                    continue
+                seen.add(p.stem)
+                meta = load_model_meta(self.models_dir, p.stem) or {}
+                found.append(
+                    {
+                        "id": p.stem,
+                        "engine": self.name,
+                        "path": str(p),
+                        "available": True,
+                        "default": p.stem == self.default_model,
+                        "classList": meta.get("classList"),
+                        "version": meta.get("version"),
+                        "metrics": meta.get("metrics"),
+                        "fromRegistry": bool(meta),
+                    }
+                )
+        if self.default_model not in seen:
+            meta = load_model_meta(self.models_dir, self.default_model) or {}
+            found.insert(
+                0,
+                {
+                    "id": self.default_model,
+                    "engine": self.name,
+                    "path": None,
+                    "available": True,
+                    "default": True,
+                    "classList": meta.get("classList"),
+                    "version": meta.get("version"),
+                    "metrics": meta.get("metrics"),
+                    "fromRegistry": bool(meta),
+                },
+            )
+        return found
 
     def detect(
         self,
@@ -129,11 +170,14 @@ class MockVisionEngine:
                 }
             )
         dets = _filter_dets(dets, classes)
+        meta = load_model_meta(self.models_dir, mid) or {}
         return {
             "width": int(width),
             "height": int(height),
             "modelId": mid,
             "detections": dets,
+            "classList": meta.get("classList"),
+            "metrics": meta.get("metrics"),
         }
 
     def detect_batch(

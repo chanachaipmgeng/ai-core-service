@@ -1,0 +1,112 @@
+# syntax=docker/dockerfile:1
+# Production GPU registry process: Ultralytics train on CUDA + boto3 for S3/MinIO.
+# Host needs NVIDIA driver + NVIDIA Container Toolkit for TRAIN_BACKEND=ultralytics.
+#
+# Build (from repo root):
+#   docker compose -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.registry.yml \
+#     -f deploy/docker-compose.registry.gpu.yml build registry
+#
+# Runtime defaults: TRAIN_BACKEND=ultralytics TRAIN_DEVICE=0 TRAIN_REQUIRE_ENGINE=true
+# Pair with docker-compose.registry.minio.yml for REGISTRY_BACKEND=s3.
+ARG CUDA_BASE=nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04@sha256:ac55d124da4882b497f732d8dfd9a702d5447a5f29d08d56da6f64f0a1eb34bc
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu128
+
+FROM ${CUDA_BASE} AS builder
+
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu128
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3 \
+        python3-dev \
+        python3-venv \
+        build-essential \
+        libgl1 \
+        libglib2.0-0 \
+        libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel
+ENV PATH=/opt/venv/bin:$PATH
+
+WORKDIR /build
+COPY requirements.txt .
+COPY apps/registry/requirements-gpu.txt /tmp/registry-requirements-gpu.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir --index-url ${TORCH_INDEX} torch torchvision \
+    && pip install --no-cache-dir -r /tmp/registry-requirements-gpu.txt \
+    && python -m pip uninstall -y pip
+
+# Warm base YOLO weights used as TRAIN baseVersion default.
+RUN mkdir -p /opt/models \
+    && python -c "from ultralytics import YOLO; m = YOLO('yolov8n.pt'); print('yolov8n ready', m)" \
+    && (cp -n yolov8n.pt /opt/models/yolov8n.pt 2>/dev/null || \
+        find /root /build /tmp -name 'yolov8n.pt' -exec cp -n {} /opt/models/yolov8n.pt \; || true) \
+    && test -f /opt/models/yolov8n.pt
+
+
+FROM ${CUDA_BASE} AS runtime
+
+ARG APP_UID=10001
+ARG APP_GID=10001
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PATH=/opt/venv/bin:$PATH \
+    HOME=/home/app \
+    PYTHONPATH=/app/apps/registry \
+    HOST=0.0.0.0 \
+    PORT=8091 \
+    REGISTRY_BACKEND=fs \
+    REGISTRY_DATA_DIR=/data/registry \
+    TRAIN_BACKEND=ultralytics \
+    TRAIN_DEVICE=0 \
+    TRAIN_REQUIRE_ENGINE=true \
+    TRAIN_WORK_DIR=/data/registry/train_work \
+    TRAIN_AUTO_REGISTER=true \
+    TRAIN_AUTO_ACTIVATE=false \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3 \
+        libgl1 \
+        libglib2.0-0 \
+        libgomp1 \
+        libsm6 \
+        libxext6 \
+        libxrender1 \
+    && ln -sf /usr/bin/python3 /usr/bin/python \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid ${APP_GID} app \
+    && useradd --uid ${APP_UID} --gid ${APP_GID} --home-dir /home/app --create-home --shell /usr/sbin/nologin app \
+    && mkdir -p /data/registry /models \
+    && chown -R ${APP_UID}:${APP_GID} /data/registry /models
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder --chown=${APP_UID}:${APP_GID} /opt/models/yolov8n.pt /models/yolov8n.pt
+
+WORKDIR /app
+COPY --chown=${APP_UID}:${APP_GID} apps/registry /app/apps/registry
+COPY --chown=${APP_UID}:${APP_GID} contracts /app/contracts
+COPY --chown=${APP_UID}:${APP_GID} .env.example /app/.env.example
+
+USER ${APP_UID}:${APP_GID}
+
+EXPOSE 8091
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=12 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/ready', timeout=5)" || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8091"]

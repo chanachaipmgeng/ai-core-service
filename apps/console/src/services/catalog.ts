@@ -16,17 +16,19 @@ export type CoreProcess = {
   defaultPort: number;
   /** Vite env key for direct base URL */
   baseUrlEnv: keyof ImportMetaEnv;
-  /** Dev-proxy path prefix when VITE_USE_PROXY=true */
+  /** Dev-proxy path prefix when VITE_USE_PROXY=true (legacy per-process) */
   proxyPath: string;
+  /** Path under mgmt BFF `/v1/core/{id}` */
+  coreProxyPrefix: string;
   healthPath: string;
   readyPath: string;
+  productEnvHint: string;
 };
 
 export type ConsolePanel = {
   id: PanelId;
   title: string;
   path: string;
-  /** Process this panel primarily exercises (settings/overview are null) */
   processId: ProcessId | null;
 };
 
@@ -37,8 +39,10 @@ export const CORE_PROCESSES: CoreProcess[] = [
     defaultPort: 8088,
     baseUrlEnv: "VITE_GATEWAY_URL",
     proxyPath: "/proxy/gateway",
+    coreProxyPrefix: "/v1/core/gateway",
     healthPath: "/health",
     readyPath: "/ready",
+    productEnvHint: "AI_CORE_GATEWAY_URL",
   },
   {
     id: "face",
@@ -46,8 +50,10 @@ export const CORE_PROCESSES: CoreProcess[] = [
     defaultPort: 8089,
     baseUrlEnv: "VITE_FACE_URL",
     proxyPath: "/proxy/face",
+    coreProxyPrefix: "/v1/core/face",
     healthPath: "/health",
     readyPath: "/ready",
+    productEnvHint: "AI_CORE_FACE_URL",
   },
   {
     id: "vision",
@@ -55,8 +61,10 @@ export const CORE_PROCESSES: CoreProcess[] = [
     defaultPort: 8090,
     baseUrlEnv: "VITE_VISION_URL",
     proxyPath: "/proxy/vision",
+    coreProxyPrefix: "/v1/core/vision",
     healthPath: "/health",
     readyPath: "/ready",
+    productEnvHint: "AI_CORE_VISION_URL",
   },
   {
     id: "registry",
@@ -64,8 +72,10 @@ export const CORE_PROCESSES: CoreProcess[] = [
     defaultPort: 8091,
     baseUrlEnv: "VITE_REGISTRY_URL",
     proxyPath: "/proxy/registry",
+    coreProxyPrefix: "/v1/core/registry",
     healthPath: "/health",
     readyPath: "/ready",
+    productEnvHint: "AI_CORE_REGISTRY_URL",
   },
 ];
 

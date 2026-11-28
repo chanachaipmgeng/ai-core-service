@@ -41,6 +41,8 @@ class RegistryStore(ABC):
         sha256: str | None = None,
         class_list: list[str] | None = None,
         metrics: dict[str, Any] | None = None,
+        framework: str | None = None,
+        task: str | None = None,
         activate: bool = False,
     ) -> ModelVersionEntry:
         ...
@@ -120,6 +122,8 @@ class MockRegistryStore(RegistryStore):
         sha256: str | None = None,
         class_list: list[str] | None = None,
         metrics: dict[str, Any] | None = None,
+        framework: str | None = None,
+        task: str | None = None,
         activate: bool = False,
     ) -> ModelVersionEntry:
         blob = artifact if artifact is not None else b"mock-artifact"
@@ -142,6 +146,8 @@ class MockRegistryStore(RegistryStore):
                 "fileSizeBytes": len(blob),
                 "classList": class_list,
                 "metrics": metrics,
+                "framework": framework,
+                "task": task,
                 "isCurrent": is_current,
                 "createdAt": _utcnow(),
                 "artifact": blob,
@@ -226,6 +232,8 @@ class FsRegistryStore(RegistryStore):
         sha256: str | None = None,
         class_list: list[str] | None = None,
         metrics: dict[str, Any] | None = None,
+        framework: str | None = None,
+        task: str | None = None,
         activate: bool = False,
     ) -> ModelVersionEntry:
         blob = artifact
@@ -262,6 +270,8 @@ class FsRegistryStore(RegistryStore):
                 "fileSizeBytes": len(blob) if blob else 0,
                 "classList": class_list,
                 "metrics": metrics,
+                "framework": framework,
+                "task": task,
                 "isCurrent": is_current,
                 "createdAt": _utcnow(),
             }
@@ -400,6 +410,8 @@ class S3RegistryStore(RegistryStore):
         sha256: str | None = None,
         class_list: list[str] | None = None,
         metrics: dict[str, Any] | None = None,
+        framework: str | None = None,
+        task: str | None = None,
         activate: bool = False,
     ) -> ModelVersionEntry:
         blob = artifact
@@ -433,6 +445,8 @@ class S3RegistryStore(RegistryStore):
                 "fileSizeBytes": len(blob) if blob else 0,
                 "classList": class_list,
                 "metrics": metrics,
+                "framework": framework,
+                "task": task,
                 "isCurrent": is_current,
                 "createdAt": _utcnow(),
             }

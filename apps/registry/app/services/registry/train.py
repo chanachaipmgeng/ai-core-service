@@ -182,12 +182,24 @@ class TrainJobStore:
             return
         data = Path(str(path)).read_bytes()
         version = f"train-{job['jobId'][:8]}"
-        get_store().register(
+        from app.core.settings import get_settings
+        from app.services.registry.materialize import materialize_after_activate
+
+        entry = get_store().register(
             model_key=str(job["modelKey"]),
             version=version,
             artifact=data,
             metrics={k: v for k, v in metrics.items() if k != "weightsPath"},
             activate=bool(self._auto_activate),
+        )
+        settings = get_settings()
+        materialize_after_activate(
+            get_store(),
+            entry,
+            dest_dir=settings.registry_materialize_dir,
+            on_activate=bool(self._auto_activate) and settings.registry_materialize_on_activate,
+            reload_url=settings.vision_reload_url,
+            api_key=next(iter(settings.api_keys()), ""),
         )
 
     def cancel_job(self, job_id: str) -> TrainJob | None:

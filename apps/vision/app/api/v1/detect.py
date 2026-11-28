@@ -16,9 +16,11 @@ from app.schemas.vision import (
     VisionDetection,
     VisionModelInfo,
     VisionModelsResponse,
+    VisionReloadResponse,
 )
+from app.services.vision.model_meta import load_model_meta
 from app.services.vision.queue import run_on_vision_gpu
-from app.services.vision.service import decode_base64_image, get_engine
+from app.services.vision.service import decode_base64_image, get_engine, reset_engine_cache
 
 router = APIRouter(prefix="/v1/vision", tags=["vision"], dependencies=[Depends(require_api_key)])
 
@@ -42,7 +44,20 @@ def _parse_classes_form(raw: str | None) -> list[str] | None:
     return [p.strip() for p in str(raw).split(",") if p.strip()]
 
 
+def _enrich_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Attach registry sidecar classList/metrics when missing from engine output."""
+    settings = get_settings()
+    mid = str(payload.get("modelId") or settings.vision_default_model)
+    meta = load_model_meta(settings.vision_models_dir, mid) or {}
+    if payload.get("classList") is None and meta.get("classList") is not None:
+        payload = {**payload, "classList": meta.get("classList")}
+    if payload.get("metrics") is None and meta.get("metrics") is not None:
+        payload = {**payload, "metrics": meta.get("metrics")}
+    return payload
+
+
 def _to_response(payload: dict[str, Any]) -> VisionDetectResponse:
+    payload = _enrich_payload(payload)
     dets = [
         VisionDetection(
             bbox=d["bbox"],
@@ -58,6 +73,8 @@ def _to_response(payload: dict[str, Any]) -> VisionDetectResponse:
         height=int(payload["height"]),
         modelId=str(payload["modelId"]),
         detections=dets,
+        classList=payload.get("classList"),
+        metrics=payload.get("metrics"),
     )
 
 
@@ -70,6 +87,19 @@ async def vision_models() -> VisionModelsResponse:
         defaultModelId=settings.vision_default_model,
         engine=getattr(engine, "name", settings.vision_engine),
         models=models,
+    )
+
+
+@router.post("/reload", response_model=VisionReloadResponse)
+async def vision_reload() -> VisionReloadResponse:
+    """Drop cached engine and reload default weights (after registry materialize)."""
+    reset_engine_cache()
+    engine = get_engine()
+    return VisionReloadResponse(
+        reloaded=True,
+        engine=getattr(engine, "name", get_settings().vision_engine),
+        modelId=getattr(engine, "model_id", None),
+        modelLoaded=bool(getattr(engine, "loaded", False)),
     )
 
 

@@ -1,21 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { CONSOLE_PANELS, CORE_PROCESSES, processById } from "./catalog";
+import { CORE_PROCESSES, CONSOLE_PANELS, processById } from "./catalog";
+import { baseUrlFor, defaultSettings } from "./settings";
 
-describe("service catalog", () => {
-  it("lists four core processes with unique ports", () => {
+describe("catalog", () => {
+  it("lists four core processes with product env hints", () => {
     expect(CORE_PROCESSES).toHaveLength(4);
-    const ports = CORE_PROCESSES.map((p) => p.defaultPort);
-    expect(new Set(ports).size).toBe(4);
-  });
-
-  it("resolves processById", () => {
-    expect(processById("registry").defaultPort).toBe(8091);
+    expect(CORE_PROCESSES.map((p) => p.id)).toEqual(["gateway", "face", "vision", "registry"]);
+    expect(processById("gateway").productEnvHint).toBe("AI_CORE_GATEWAY_URL");
   });
 
   it("includes overview and settings panels", () => {
-    const ids = CONSOLE_PANELS.map((p) => p.id);
-    expect(ids).toContain("overview");
-    expect(ids).toContain("settings");
-    expect(ids).toContain("registry");
+    expect(CONSOLE_PANELS.some((p) => p.id === "overview")).toBe(true);
+    expect(CONSOLE_PANELS.some((p) => p.id === "settings")).toBe(true);
+  });
+});
+
+describe("settings routing", () => {
+  it("routes through mgmt /v1/core/{process} by default", () => {
+    const s = defaultSettings();
+    expect(s.useMgmt).toBe(true);
+    expect(baseUrlFor(s, "face")).toMatch(/\/v1\/core\/face$/);
+  });
+
+  it("falls back to direct process URLs when mgmt off", () => {
+    const s = { ...defaultSettings(), useMgmt: false, useProxy: false };
+    expect(baseUrlFor(s, "gateway")).toContain("8088");
   });
 });

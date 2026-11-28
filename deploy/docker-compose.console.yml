@@ -22,10 +22,18 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.console
+      args:
+        VITE_USE_MGMT: "true"
+        VITE_MGMT_SAME_ORIGIN: "true"
+        VITE_MGMT_URL: ""
+        VITE_API_KEY: ${CORE_API_KEYS:-dev-key-change-me}
     ports:
       - "8092:8092"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - gateway
+      - mgmt
 
 volumes:
   minio_data:

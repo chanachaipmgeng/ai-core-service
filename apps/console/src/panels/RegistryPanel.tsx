@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
 
@@ -125,8 +126,10 @@ export function RegistryPanel() {
 
   return (
     <>
-      <h1>Registry</h1>
-      <p className="sub">Model versions, artifacts, and training jobs against :8091.</p>
+      <PageHeader
+        title="Registry"
+        subtitle="Register/activate artifacts and train jobs — same registry API products dual-write via AI_CORE_REGISTRY_URL."
+      />
       <div className="grid cols-2">
         <div className="card">
           <h2>Register / activate</h2>

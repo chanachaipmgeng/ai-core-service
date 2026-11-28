@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
 
@@ -71,8 +72,10 @@ export function VisionPanel() {
 
   return (
     <>
-      <h1>Vision</h1>
-      <p className="sub">YOLO detect + models catalog against :8090.</p>
+      <PageHeader
+        title="Vision"
+        subtitle="Real detect/batch/models against the vision process (AI_CORE_VISION_URL)."
+      />
       <div className="card">
         <div className="row">
           <button className="btn secondary" type="button" disabled={busy} onClick={() => void listModels()}>

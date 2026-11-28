@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
 
@@ -78,8 +79,10 @@ export function FacePanel() {
 
   return (
     <>
-      <h1>Face</h1>
-      <p className="sub">Detect, embed, quality, liveness against :8089.</p>
+      <PageHeader
+        title="Face"
+        subtitle="Real multipart calls to /v1/vision/face/* on the face process (AI_CORE_FACE_URL)."
+      />
       <div className="card">
         <div className="row">
           {uploader("Detect", "/v1/vision/face/detect")}

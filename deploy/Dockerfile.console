@@ -3,6 +3,14 @@ WORKDIR /app
 COPY apps/console/package.json apps/console/package-lock.json* ./
 RUN npm install
 COPY apps/console/ ./
+ARG VITE_USE_MGMT=true
+ARG VITE_MGMT_SAME_ORIGIN=true
+ARG VITE_MGMT_URL=
+ARG VITE_API_KEY=dev-key-change-me
+ENV VITE_USE_MGMT=$VITE_USE_MGMT \
+    VITE_MGMT_SAME_ORIGIN=$VITE_MGMT_SAME_ORIGIN \
+    VITE_MGMT_URL=$VITE_MGMT_URL \
+    VITE_API_KEY=$VITE_API_KEY
 RUN npm run build
 
 FROM nginx:1.27-alpine

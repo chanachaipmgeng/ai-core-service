@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  defaultSettings,
   loadSettings,
   saveSettings,
   type ConsoleSettings,
@@ -16,6 +17,7 @@ type Ctx = {
   settings: ConsoleSettings;
   setSettings: (next: ConsoleSettings) => void;
   update: (patch: Partial<ConsoleSettings>) => void;
+  reset: () => void;
 };
 
 const SettingsContext = createContext<Ctx | null>(null);
@@ -40,7 +42,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const value = useMemo(() => ({ settings, setSettings, update }), [settings, setSettings, update]);
+  const reset = useCallback(() => {
+    const next = defaultSettings();
+    setSettingsState(next);
+    saveSettings(next);
+  }, []);
+
+  const value = useMemo(
+    () => ({ settings, setSettings, update, reset }),
+    [settings, setSettings, update, reset],
+  );
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }
 

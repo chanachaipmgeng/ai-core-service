@@ -67,6 +67,18 @@ docker compose -f deploy/docker-compose.yml \
 
 Ops Console: `http://localhost:8092` · Mgmt: `http://localhost:8093` · MinIO (optional overlay): `:9001`
 
+### Face GPU (production InsightFace)
+
+Default face image is **mock**. For CUDA buffalo_l on a GPU host:
+
+```bash
+docker compose -f deploy/docker-compose.yml \
+  -f deploy/docker-compose.face.yml \
+  -f deploy/docker-compose.face.gpu.yml up --build -d face
+```
+
+See [`docs/ops/face-gpu.md`](docs/ops/face-gpu.md). Products: `AI_CORE_FACE_URL` or `AI_CORE_MGMT_URL` + `AI_CORE_API_KEY`.
+
 ## Auth
 
 Send `X-API-Key` matching `CORE_API_KEYS`. Optional `X-Tenant-Id` is logged only.

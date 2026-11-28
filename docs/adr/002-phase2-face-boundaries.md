@@ -32,5 +32,8 @@ OpenAPI in `contracts/openapi.yaml` remains the contract SoT for both gateway an
 ## Consequences
 
 - Two deployables: CPU gateway `:8088` and face `:8089` (`deploy/docker-compose.face.yml`)
-- Products keep local InsightFace / Face Core until a later cutover PR
+- Production GPU path: `deploy/Dockerfile.face.gpu` + `deploy/docker-compose.face.gpu.yml`
+  (`FACE_ENGINE=insightface`, `FACE_DEVICE=cuda:0`, `/ready` requires `modelLoaded`)
+- Ops: [`docs/ops/face-gpu.md`](../ops/face-gpu.md) — host CUDA, product `AI_CORE_FACE_URL` / mgmt
+- Products keep local InsightFace / Face Core as fallback when env unset
 - Mock engine guarantees pytest without GPU

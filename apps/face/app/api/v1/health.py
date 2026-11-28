@@ -15,24 +15,32 @@ router = APIRouter(tags=["health"])
 async def health() -> FaceHealthOut:
     settings = get_settings()
     engine = get_engine()
-    return FaceHealthOut(status="ok", service="face", device=getattr(engine, "device", settings.face_device))
+    # Liveness only — process is up even if models failed to load.
+    return FaceHealthOut(
+        status="ok",
+        service="face",
+        device=getattr(engine, "device", settings.face_device),
+    )
 
 
 @router.get("/ready", response_model=FaceReadyOut)
 async def ready() -> FaceReadyOut:
     settings = get_settings()
     engine = get_engine()
+    engine_name = getattr(engine, "name", settings.face_engine)
     model_loaded = bool(getattr(engine, "loaded", False))
-    ready_ok = model_loaded or not settings.face_require_model
     # mock is always considered ready once constructed
-    if getattr(engine, "name", "") == "mock":
+    if engine_name == "mock":
         ready_ok = True
         model_loaded = True
+    else:
+        # InsightFace (and future engines): modelLoaded must reflect real load state.
+        ready_ok = model_loaded if settings.face_require_model else True
     body = FaceReadyOut(
         ready=ready_ok,
         modelLoaded=model_loaded,
         device=getattr(engine, "device", settings.face_device),
-        engine=getattr(engine, "name", settings.face_engine),
+        engine=engine_name,
         modelVersion=getattr(engine, "model_version", settings.face_model_name),
     )
     if not ready_ok:

@@ -1,110 +1,363 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CameraCapture } from "../components/CameraCapture";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
+
+type FaceBBox = { x: number; y: number; width: number; height: number; score: number };
+type Enrolled = { id: string; name: string; embedding: number[]; at: number };
+
+const GALLERY_KEY = "ai-core-face-gallery-v1";
+
+function loadGallery(): Enrolled[] {
+  try {
+    const raw = localStorage.getItem(GALLERY_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as Enrolled[];
+  } catch {
+    return [];
+  }
+}
+
+function saveGallery(items: Enrolled[]) {
+  localStorage.setItem(GALLERY_KEY, JSON.stringify(items));
+}
 
 export function FacePanel() {
   const { settings } = useSettings();
   const [out, setOut] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [embA, setEmbA] = useState("");
-  const [embB, setEmbB] = useState("");
+  const [mode, setMode] = useState<"scan" | "enroll" | "tools">("scan");
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const [name, setName] = useState("Person A");
+  const [gallery, setGallery] = useState<Enrolled[]>(() => loadGallery());
+  const galleryRef = useRef(gallery);
+  galleryRef.current = gallery;
+  const [preview, setPreview] = useState<string | null>(null);
+  const [threshold, setThreshold] = useState(0.4);
+  const [liveFrames, setLiveFrames] = useState<File[]>([]);
+  const [pendingFaces, setPendingFaces] = useState<FaceBBox[]>([]);
+  const [pendingSize, setPendingSize] = useState<{ w: number; h: number } | null>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  async function postFace(path: string, file: File) {
+  useEffect(() => {
+    saveGallery(gallery);
+  }, [gallery]);
+
+  const drawFaces = useCallback((faces: FaceBBox[], naturalW: number, naturalH: number) => {
+    const canvas = canvasRef.current;
+    const img = imgRef.current;
+    if (!canvas || !img) return;
+    canvas.width = naturalW;
+    canvas.height = naturalH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#2ec4b6";
+    ctx.fillStyle = "#2ec4b6";
+    ctx.font = "16px Sora, sans-serif";
+    for (const f of faces) {
+      ctx.strokeRect(f.x, f.y, f.width, f.height);
+      ctx.fillText(`${(f.score * 100).toFixed(0)}%`, f.x + 4, Math.max(18, f.y - 6));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!pendingSize || !preview) return;
+    if (imgRef.current?.complete) drawFaces(pendingFaces, pendingSize.w, pendingSize.h);
+  }, [pendingFaces, pendingSize, preview, drawFaces]);
+
+  async function postMultipart(path: string, file: File, extra?: Record<string, string>) {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    if (extra) {
+      for (const [k, v] of Object.entries(extra)) form.append(k, v);
+    }
+    const res = await apiFetch(settings, "face", path, { method: "POST", body: form });
+    const text = await res.text();
+    if (!res.ok) throw new ApiError(`${path} ${res.status}`, res.status, text);
+    return text;
+  }
+
+  async function detectOnly(file: File) {
+    const text = await postMultipart("/v1/vision/face/detect", file);
+    const json = JSON.parse(text) as { width: number; height: number; faces: FaceBBox[] };
+    setPendingFaces(json.faces || []);
+    setPendingSize({ w: json.width, h: json.height });
+    return { text, json };
+  }
+
+  async function embedFile(file: File): Promise<{ text: string; embedding: number[] | null }> {
+    const text = await postMultipart("/v1/vision/face/embed", file, { maxFaces: "1" });
+    const json = JSON.parse(text) as { faces?: Array<{ embedding?: number[] }> };
+    return { text, embedding: json.faces?.[0]?.embedding || null };
+  }
+
+  async function onEnrollCapture(file: File, previewUrl: string) {
+    setBusy(true);
+    setErr("");
+    setPreview(previewUrl);
+    try {
+      const det = await detectOnly(file);
+      const emb = await embedFile(file);
+      if (!emb.embedding) throw new Error("No face embedding returned");
+      const entry: Enrolled = {
+        id: `${Date.now()}`,
+        name: name.trim() || "Unnamed",
+        embedding: emb.embedding,
+        at: Date.now(),
+      };
+      setGallery((g) => [entry, ...g].slice(0, 24));
+      setOut(`${det.text}\n\n${emb.text}\n\nEnrolled “${entry.name}” (${emb.embedding.length}-d)`);
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onScanCapture(file: File, previewUrl: string) {
+    setBusy(true);
+    setErr("");
+    setPreview(previewUrl);
+    try {
+      const det = await detectOnly(file);
+      const emb = await embedFile(file);
+      if (!emb.embedding) throw new Error("No face embedding returned");
+      const enrolled = galleryRef.current;
+      if (!enrolled.length) {
+        setOut(`${det.text}\n\n${emb.text}\n\nNo enrolled faces yet — switch to Enroll first.`);
+        return;
+      }
+      const results: Array<{ name: string; match: boolean; similarity: number; distance: number }> = [];
+      for (const person of enrolled) {
+        const res = await apiFetch(settings, "face", "/v1/vision/face/compare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            embeddingA: emb.embedding,
+            embeddingB: person.embedding,
+            threshold,
+          }),
+        });
+        const text = await res.text();
+        if (!res.ok) throw new ApiError(`compare ${res.status}`, res.status, text);
+        const body = JSON.parse(text) as { match: boolean; similarity: number; distance: number };
+        results.push({ name: person.name, ...body });
+      }
+      results.sort((a, b) => b.similarity - a.similarity);
+      const best = results[0];
+      const verdict = best?.match
+        ? `✓ Match: ${best.name} (sim=${best.similarity.toFixed(3)})`
+        : `✗ No match above threshold (best=${best?.name} ${best?.similarity.toFixed(3)})`;
+      setOut(JSON.stringify({ probeDims: emb.embedding.length, threshold, ranking: results }, null, 2) + `\n\n${verdict}`);
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runQuality(file: File, previewUrl: string) {
+    setBusy(true);
+    setErr("");
+    setPreview(previewUrl);
+    try {
+      await detectOnly(file);
+      const text = await postMultipart("/v1/vision/face/quality", file, { angle: "FRONT" });
+      setOut(text);
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runLiveness() {
+    if (!liveFrames.length) {
+      setErr("Capture at least one frame for liveness (2+ recommended).");
+      return;
+    }
     setBusy(true);
     setErr("");
     try {
       const form = new FormData();
-      form.append("file", file, file.name);
-      const res = await apiFetch(settings, "face", path, { method: "POST", body: form });
-      const text = await res.text();
-      if (!res.ok) throw new ApiError(`${path} ${res.status}`, res.status, text);
-      setOut(text);
-      try {
-        const json = JSON.parse(text) as { faces?: Array<{ embedding?: number[] }> };
-        const emb = json.faces?.[0]?.embedding;
-        if (emb && path.includes("embed")) {
-          if (!embA) setEmbA(JSON.stringify(emb));
-          else setEmbB(JSON.stringify(emb));
-        }
-      } catch {
-        /* ignore */
-      }
-    } catch (e) {
-      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function compare() {
-    setBusy(true);
-    setErr("");
-    try {
-      const embeddingA = JSON.parse(embA) as number[];
-      const embeddingB = JSON.parse(embB) as number[];
-      const res = await apiFetch(settings, "face", "/v1/vision/face/compare", {
+      liveFrames.forEach((f, i) => form.append("files", f, f.name || `frame-${i}.jpg`));
+      const res = await apiFetch(settings, "face", "/v1/vision/face/liveness", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ embeddingA, embeddingB, threshold: 0.4 }),
+        body: form,
       });
       const text = await res.text();
-      if (!res.ok) throw new ApiError(`compare ${res.status}`, res.status, text);
+      if (!res.ok) throw new ApiError(`liveness ${res.status}`, res.status, text);
       setOut(text);
+      setLiveFrames([]);
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
     } finally {
       setBusy(false);
     }
-  }
-
-  function uploader(label: string, path: string) {
-    return (
-      <label className="btn secondary">
-        {label}
-        <input
-          type="file"
-          accept="image/*"
-          hidden
-          disabled={busy}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void postFace(path, f);
-          }}
-        />
-      </label>
-    );
   }
 
   return (
     <>
       <PageHeader
-        title="Face"
-        subtitle="Real multipart calls to /v1/vision/face/* on the face process (AI_CORE_FACE_URL)."
+        title="Face lab"
+        subtitle="Enroll faces from camera, scan & compare, quality + multi-frame liveness — same /v1/vision/face/* as AI_CORE_FACE_URL."
       />
-      <div className="card">
-        <div className="row">
-          {uploader("Detect", "/v1/vision/face/detect")}
-          {uploader("Embed", "/v1/vision/face/embed")}
-          {uploader("Quality", "/v1/vision/face/quality")}
-          {uploader("Liveness (1 frame)", "/v1/vision/face/liveness")}
-        </div>
-        <p className="sub" style={{ marginTop: "0.75rem" }}>
-          Embed twice to fill compare fields, or paste JSON arrays.
-        </p>
-        <div className="field">
-          <label>Embedding A</label>
-          <textarea rows={2} value={embA} onChange={(e) => setEmbA(e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Embedding B</label>
-          <textarea rows={2} value={embB} onChange={(e) => setEmbB(e.target.value)} />
-        </div>
-        <button className="btn" type="button" disabled={busy || !embA || !embB} onClick={() => void compare()}>
-          Compare
-        </button>
+
+      <div className="lab-tabs">
+        {(
+          [
+            ["scan", "Scan / match"],
+            ["enroll", "Enroll"],
+            ["tools", "Quality / liveness"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`lab-tab ${mode === id ? "active" : ""}`}
+            onClick={() => setMode(id)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
+
+      <div className="grid cols-2">
+        <div className="card">
+          <h2>{mode === "enroll" ? "Capture to enroll" : mode === "scan" ? "Capture to scan" : "Camera / upload"}</h2>
+          {mode === "enroll" ? (
+            <div className="field">
+              <label>Display name</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+            </div>
+          ) : null}
+          {mode === "scan" ? (
+            <div className="field">
+              <label>Match threshold ({threshold.toFixed(2)})</label>
+              <input
+                type="range"
+                min={0.2}
+                max={0.8}
+                step={0.05}
+                value={threshold}
+                onChange={(e) => setThreshold(Number(e.target.value))}
+              />
+            </div>
+          ) : null}
+          <CameraCapture
+            key={`cam-${mode}`}
+            disabled={busy}
+            captureLabel={
+              mode === "enroll" ? "Capture & enroll" : mode === "scan" ? "Capture & scan" : "Capture frame"
+            }
+            onCapture={(file, url) => {
+              const m = modeRef.current;
+              if (m === "enroll") void onEnrollCapture(file, url);
+              else if (m === "scan") void onScanCapture(file, url);
+              else {
+                setLiveFrames((f) => [...f, file].slice(-5));
+                setPreview(url);
+                void detectOnly(file)
+                  .then((d) => setOut(d.text))
+                  .catch((e) => {
+                    setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+                  });
+              }
+            }}
+          />
+          <div className="row" style={{ marginTop: "0.75rem" }}>
+            <label className="btn secondary">
+              Upload image
+              <input
+                key={`file-${mode}`}
+                type="file"
+                accept="image/*"
+                hidden
+                disabled={busy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const url = URL.createObjectURL(f);
+                  const m = modeRef.current;
+                  if (m === "enroll") void onEnrollCapture(f, url);
+                  else if (m === "scan") void onScanCapture(f, url);
+                  else void runQuality(f, url);
+                }}
+              />
+            </label>
+            {mode === "tools" ? (
+              <>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={busy || !liveFrames.length}
+                  onClick={() => void runLiveness()}
+                >
+                  Run liveness ({liveFrames.length} frames)
+                </button>
+                <button className="btn secondary" type="button" onClick={() => setLiveFrames([])}>
+                  Clear frames
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="card">
+          <h2>Preview + boxes</h2>
+          {preview ? (
+            <div className="canvas-wrap">
+              <img
+                ref={imgRef}
+                src={preview}
+                alt="face preview"
+                style={{ display: "none" }}
+                onLoad={() => {
+                  if (pendingSize) drawFaces(pendingFaces, pendingSize.w, pendingSize.h);
+                }}
+              />
+              <canvas ref={canvasRef} style={{ width: "100%", display: "block" }} />
+            </div>
+          ) : (
+            <p className="hint">Camera capture or upload appears here with detect boxes.</p>
+          )}
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: "1rem" }}>
+        <h2>Enrolled gallery ({gallery.length})</h2>
+        {gallery.length === 0 ? (
+          <p className="hint">No faces yet — open Enroll and capture.</p>
+        ) : (
+          <div className="face-gallery">
+            {gallery.map((g) => (
+              <div className="face-chip" key={g.id}>
+                <div>
+                  <strong>{g.name}</strong>
+                  <div className="meta">
+                    {g.embedding.length}-d · {new Date(g.at).toLocaleString()}
+                  </div>
+                </div>
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => setGallery((items) => items.filter((x) => x.id !== g.id))}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {err ? <p className="error">{err}</p> : null}
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2>Response</h2>

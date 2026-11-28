@@ -1,7 +1,18 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { MicRecorder } from "../components/MicRecorder";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
+
+type Turn = { role: "user" | "assistant"; text: string; at: number };
+
+function speakBrowser(text: string, locale: string) {
+  if (!window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = locale.startsWith("th") ? "th-TH" : "en-US";
+  window.speechSynthesis.speak(u);
+}
 
 export function GatewayPanel() {
   const { settings } = useSettings();
@@ -11,6 +22,106 @@ export function GatewayPanel() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [streamBuf, setStreamBuf] = useState("");
+  const [locale, setLocale] = useState<"en" | "th">("en");
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [browserFallback, setBrowserFallback] = useState(true);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [voiceStatus, setVoiceStatus] = useState("");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  async function playTts(text: string) {
+    try {
+      const res = await apiFetch(settings, "gateway", "/v1/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, locale }),
+      });
+      if (!res.ok) throw new ApiError(`tts ${res.status}`, res.status, await res.text());
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (audioRef.current) {
+        audioRef.current.pause();
+        URL.revokeObjectURL(audioRef.current.src);
+      }
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      await audio.play();
+      setVoiceStatus(`TTS ok · ${res.headers.get("X-TTS-Provider") || "?"} · ${blob.size} B`);
+      return true;
+    } catch (e) {
+      if (browserFallback) {
+        speakBrowser(text, locale);
+        setVoiceStatus(`Server TTS unavailable — browser speechSynthesis (${e instanceof Error ? e.message : e})`);
+        return true;
+      }
+      throw e;
+    }
+  }
+
+  async function converseFromText(userText: string) {
+    const trimmed = userText.trim();
+    if (!trimmed) return;
+    setBusy(true);
+    setErr("");
+    setVoiceStatus("Thinking…");
+    const history = [...turns, { role: "user" as const, text: trimmed, at: Date.now() }];
+    setTurns(history);
+    try {
+      const body = await apiJson<{ text: string; model: string; provider?: string }>(
+        settings,
+        "gateway",
+        "/v1/llm/generate",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: history.map((t) => ({ role: t.role === "assistant" ? "model" : "user", content: t.text })),
+            mode: "light",
+            maxOutputTokens: 512,
+            system:
+              locale === "th"
+                ? "ตอบสั้น ชัด เป็นภาษาไทย สุภาพ"
+                : "Reply briefly and clearly in English.",
+          }),
+        },
+      );
+      const reply = body.text || "(empty)";
+      setTurns((t) => [...t, { role: "assistant", text: reply, at: Date.now() }]);
+      setOut(JSON.stringify(body, null, 2));
+      setVoiceStatus(`LLM · ${body.provider || "?"} · ${body.model}`);
+      if (autoSpeak) await playTts(reply);
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+      setVoiceStatus("LLM failed — set GOOGLE_API_KEY on gateway for live answers");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onVoiceRecorded(file: File) {
+    setBusy(true);
+    setErr("");
+    setVoiceStatus("Transcribing…");
+    try {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      form.append("provider", "auto");
+      const res = await apiFetch(settings, "gateway", "/v1/stt", { method: "POST", body: form });
+      const text = await res.text();
+      if (!res.ok) throw new ApiError(`stt ${res.status}`, res.status, text);
+      const json = JSON.parse(text) as { text?: string; provider?: string };
+      const transcript = (json.text || "").trim();
+      setOut(text);
+      if (!transcript) throw new Error("Empty transcript");
+      setVoiceStatus(`STT · ${json.provider || "?"} → “${transcript.slice(0, 80)}”`);
+      setBusy(false);
+      await converseFromText(transcript);
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+      setVoiceStatus("STT failed — type a message below or set GOOGLE_API_KEY");
+      setBusy(false);
+    }
+  }
 
   async function runGenerate() {
     setBusy(true);
@@ -89,7 +200,9 @@ export function GatewayPanel() {
       );
       const preview = {
         ...body,
-        vectors: body.vectors?.map((v) => `[${v.length} dims, head=${v.slice(0, 4).map((x) => x.toFixed(3)).join(", ")}…]`),
+        vectors: body.vectors?.map(
+          (v) => `[${v.length} dims, head=${v.slice(0, 4).map((x) => x.toFixed(3)).join(", ")}…]`,
+        ),
       };
       setOut(JSON.stringify(preview, null, 2));
     } catch (e) {
@@ -103,17 +216,8 @@ export function GatewayPanel() {
     setBusy(true);
     setErr("");
     try {
-      const res = await apiFetch(settings, "gateway", "/v1/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: prompt, locale: "en" }),
-      });
-      if (!res.ok) throw new ApiError(`tts ${res.status}`, res.status, await res.text());
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      await audio.play();
-      setOut(`TTS ok · provider=${res.headers.get("X-TTS-Provider") || "?"} · ${blob.size} bytes`);
+      await playTts(prompt);
+      setOut(`Spoke: ${prompt.slice(0, 120)}`);
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
     } finally {
@@ -123,36 +227,80 @@ export function GatewayPanel() {
 
   async function onStt(file: File | null) {
     if (!file) return;
-    setBusy(true);
-    setErr("");
-    try {
-      const form = new FormData();
-      form.append("file", file, file.name);
-      form.append("provider", "auto");
-      const res = await apiFetch(settings, "gateway", "/v1/stt", { method: "POST", body: form });
-      const text = await res.text();
-      if (!res.ok) throw new ApiError(`stt ${res.status}`, res.status, text);
-      setOut(text);
-    } catch (e) {
-      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
-    } finally {
-      setBusy(false);
-    }
+    await onVoiceRecorded(file);
   }
 
   return (
     <>
       <PageHeader
-        title="Gateway"
-        subtitle="Real calls to /v1/llm, /v1/embeddings, /v1/tts, /v1/stt — identical paths products hit via AI_CORE_GATEWAY_URL."
+        title="Gateway · Voice lab"
+        subtitle="Mic → STT → LLM → TTS loop on the same /v1/stt · /v1/llm · /v1/tts paths products use via AI_CORE_GATEWAY_URL."
       />
       <p className="hint" style={{ marginBottom: "1rem" }}>
-        Without <code>GOOGLE_API_KEY</code> / provider keys, LLM/TTS/STT return structured 503s (product
-        behavior). Embeddings auto-fall back to local 64-d.
+        Live Gemini needs <code>GOOGLE_API_KEY</code> on the gateway container. Without it, STT/LLM/TTS return
+        structured 503s; enable browser speech fallback to still hear replies after typing.
       </p>
-      <div className="grid cols-2">
+
+      <div className="card voice-lab">
+        <h2>Voice converse</h2>
+        <div className="row" style={{ marginBottom: "0.75rem" }}>
+          <label className="chip-toggle">
+            <input type="radio" checked={locale === "en"} onChange={() => setLocale("en")} /> EN
+          </label>
+          <label className="chip-toggle">
+            <input type="radio" checked={locale === "th"} onChange={() => setLocale("th")} /> TH
+          </label>
+          <label className="chip-toggle">
+            <input type="checkbox" checked={autoSpeak} onChange={(e) => setAutoSpeak(e.target.checked)} /> Auto-speak
+          </label>
+          <label className="chip-toggle">
+            <input
+              type="checkbox"
+              checked={browserFallback}
+              onChange={(e) => setBrowserFallback(e.target.checked)}
+            />{" "}
+            Browser TTS fallback
+          </label>
+          <button className="btn secondary" type="button" disabled={!turns.length} onClick={() => setTurns([])}>
+            Clear chat
+          </button>
+        </div>
+        <MicRecorder disabled={busy} onRecorded={(f) => void onVoiceRecorded(f)} maxMs={20000} />
+        <div className="field" style={{ marginTop: "0.85rem" }}>
+          <label>Or type then send</label>
+          <div className="row">
+            <input
+              style={{ flex: 1 }}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void converseFromText(prompt);
+                }
+              }}
+              disabled={busy}
+            />
+            <button className="btn" type="button" disabled={busy || !prompt.trim()} onClick={() => void converseFromText(prompt)}>
+              Send
+            </button>
+          </div>
+        </div>
+        {voiceStatus ? <p className="meta" style={{ marginTop: "0.6rem" }}>{voiceStatus}</p> : null}
+        <div className="chat-thread">
+          {turns.length === 0 ? <p className="hint">Record or type to start a turn.</p> : null}
+          {turns.map((t, i) => (
+            <div key={`${t.at}-${i}`} className={`chat-bubble ${t.role}`}>
+              <span className="chat-role">{t.role}</span>
+              <p>{t.text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid cols-2" style={{ marginTop: "1rem" }}>
         <div className="card">
-          <h2>LLM / TTS</h2>
+          <h2>LLM / TTS tools</h2>
           <div className="field">
             <label htmlFor="prompt">Prompt</label>
             <textarea id="prompt" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
@@ -170,7 +318,7 @@ export function GatewayPanel() {
           </div>
         </div>
         <div className="card">
-          <h2>Embeddings / STT</h2>
+          <h2>Embeddings / STT upload</h2>
           <div className="field">
             <label htmlFor="embed">Text</label>
             <input id="embed" value={embedText} onChange={(e) => setEmbedText(e.target.value)} />
@@ -180,7 +328,7 @@ export function GatewayPanel() {
               Embed
             </button>
             <label className="btn secondary">
-              STT upload
+              STT file
               <input
                 type="file"
                 accept="audio/*,.webm,.wav,.mp3"
@@ -199,7 +347,7 @@ export function GatewayPanel() {
         </div>
       ) : null}
       <div className="card" style={{ marginTop: "1rem" }}>
-        <h2>Response</h2>
+        <h2>Last raw response</h2>
         <div className="pre">{out || "—"}</div>
       </div>
     </>

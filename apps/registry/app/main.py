@@ -7,8 +7,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import health, models, train
+from app.api.v1 import datasets, health, models, train
 from app.core.settings import get_settings
+from app.services.registry.datasets import reset_dataset_stager
 from app.services.registry.store import get_store, reset_store_cache
 from app.services.registry.train import reset_train_store
 
@@ -17,16 +18,18 @@ from app.services.registry.train import reset_train_store
 async def lifespan(_app: FastAPI):
     reset_store_cache()
     reset_train_store()
+    reset_dataset_stager()
     get_store()  # eager construct
     yield
     reset_train_store()
+    reset_dataset_stager()
     reset_store_cache()
 
 
 app = FastAPI(
     title="AI Core Model Registry",
-    version="0.4.0",
-    description="Shared Phase 2C model-registry + training stub",
+    version="0.6.0",
+    description="Shared model-registry + train + dataset stage + vision materialize",
     lifespan=lifespan,
 )
 
@@ -40,6 +43,7 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(models.router)
+app.include_router(datasets.router)
 app.include_router(train.router)
 
 

@@ -10,11 +10,21 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response
 
 from app.core.auth import error_body, require_api_key
+from app.core.settings import get_settings
 from app.schemas.registry import (
+    ModelDeployRequest,
+    ModelDeployResponse,
     ModelDetailResponse,
     ModelListResponse,
     ModelRegisterJsonRequest,
     ModelVersionEntry,
+)
+from app.services.registry.materialize import materialize_after_activate, materialize_version
+from app.services.registry.metadata import (
+    normalize_class_list,
+    normalize_framework,
+    normalize_metrics,
+    normalize_task,
 )
 from app.services.registry.store import get_store
 
@@ -48,6 +58,29 @@ def _parse_class_list_form(raw: str | None) -> list[str] | None:
     return [p.strip() for p in text.split(",") if p.strip()]
 
 
+def _apply_materialize(entry: ModelVersionEntry) -> ModelVersionEntry:
+    settings = get_settings()
+    result = materialize_after_activate(
+        get_store(),
+        entry,
+        dest_dir=settings.registry_materialize_dir,
+        on_activate=settings.registry_materialize_on_activate,
+        reload_url=settings.vision_reload_url,
+        api_key=next(iter(settings.api_keys()), ""),
+    )
+    if result is None:
+        return entry
+    data = entry.model_dump()
+    data["materializedPath"] = result.path
+    if result.skipped:
+        data["materializeDetail"] = result.detail
+    elif not result.ok:
+        data["materializeDetail"] = result.detail
+    else:
+        data["materializeDetail"] = result.detail or "materialized"
+    return ModelVersionEntry(**data)
+
+
 @router.get("", response_model=ModelListResponse)
 async def list_models() -> ModelListResponse:
     return ModelListResponse(items=get_store().list_models())
@@ -62,6 +95,8 @@ async def register_model(
     storage_uri: Annotated[str | None, Form(alias="storageUri")] = None,
     sha256: Annotated[str | None, Form()] = None,
     class_list: Annotated[str | None, Form(alias="classList")] = None,
+    framework: Annotated[str | None, Form()] = None,
+    task: Annotated[str | None, Form()] = None,
     activate: Annotated[bool | None, Form()] = None,
 ) -> ModelVersionEntry:
     rid = _request_id(request)
@@ -70,6 +105,8 @@ async def register_model(
     artifact: bytes | None = None
     metrics: dict[str, Any] | None = None
     classes: list[str] | None = None
+    fw: str | None = None
+    task_val: str | None = None
     activate_flag = False
 
     try:
@@ -79,20 +116,24 @@ async def register_model(
             version = body.version
             storage_uri = body.storageUri
             sha256 = body.sha256
-            classes = body.classList
-            metrics = body.metrics
+            classes = normalize_class_list(body.classList)
+            metrics = normalize_metrics(body.metrics)
+            fw = normalize_framework(body.framework)
+            task_val = normalize_task(body.task)
             activate_flag = bool(body.activate)
             artifact = _decode_artifact_b64(body.artifactBase64)
         else:
             if file is not None:
                 artifact = await file.read()
-            classes = _parse_class_list_form(class_list)
+            classes = normalize_class_list(_parse_class_list_form(class_list))
+            fw = normalize_framework(framework)
+            task_val = normalize_task(task)
             activate_flag = bool(activate) if activate is not None else False
 
         if not model_key or not version:
             raise ValueError("modelKey and version are required")
 
-        return get_store().register(
+        entry = get_store().register(
             model_key=model_key,
             version=version,
             artifact=artifact,
@@ -100,8 +141,13 @@ async def register_model(
             sha256=sha256,
             class_list=classes,
             metrics=metrics,
+            framework=fw,
+            task=task_val,
             activate=activate_flag,
         )
+        if activate_flag or entry.isCurrent:
+            entry = _apply_materialize(entry)
+        return entry
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -136,7 +182,98 @@ async def activate_version(model_key: str, version: str, request: Request) -> Mo
                 _request_id(request),
             ),
         )
-    return entry
+    return _apply_materialize(entry)
+
+
+@router.post("/{model_key}/deploy", response_model=ModelDeployResponse)
+async def deploy_model(model_key: str, request: Request) -> ModelDeployResponse:
+    """Activate (optional) + materialize into vision models dir.
+
+    Product ``modelId`` for detect must equal registry ``modelKey``.
+    """
+    rid = _request_id(request)
+    settings = get_settings()
+    body = ModelDeployRequest()
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "application/json" in content_type:
+        try:
+            raw = await request.json()
+            if raw:
+                body = ModelDeployRequest.model_validate(raw)
+        except Exception:  # noqa: BLE001
+            body = ModelDeployRequest()
+
+    store = get_store()
+    detail = store.get_model(model_key)
+    if detail is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=error_body("not_found", f"Unknown modelKey: {model_key}", 404, rid),
+        )
+
+    version = (body.version or detail.currentVersion or "").strip()
+    if not version:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("bad_request", "No version to deploy", 400, rid),
+        )
+
+    if body.activate:
+        entry = store.activate(model_key, version)
+        if entry is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error_body(
+                    "not_found",
+                    f"Unknown model/version: {model_key}@{version}",
+                    404,
+                    rid,
+                ),
+            )
+    else:
+        entry = next((v for v in detail.versions if v.version == version), None)
+        if entry is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error_body(
+                    "not_found",
+                    f"Unknown model/version: {model_key}@{version}",
+                    404,
+                    rid,
+                ),
+            )
+
+    result = materialize_version(
+        store,
+        model_key=model_key,
+        version=version,
+        dest_dir=settings.registry_materialize_dir,
+        reload_url=settings.vision_reload_url,
+        api_key=next(iter(settings.api_keys()), ""),
+    )
+    if not result.ok and not result.skipped:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("materialize_failed", result.detail or "materialize failed", 400, rid),
+        )
+
+    data = entry.model_dump()
+    data["materializedPath"] = result.path
+    data["materializeDetail"] = result.detail
+    enriched = ModelVersionEntry(**data)
+
+    return ModelDeployResponse(
+        modelKey=model_key,
+        version=version,
+        isCurrent=enriched.isCurrent,
+        materialized=bool(result.ok and not result.skipped and result.path),
+        materializedPath=result.path,
+        metaPath=result.metaPath,
+        reloadNotified=result.reloadNotified,
+        detail=result.detail
+        or ("materialized" if result.path else "REGISTRY_MATERIALIZE_DIR unset"),
+        entry=enriched,
+    )
 
 
 @router.get("/{model_key}/versions/{version}/artifact")

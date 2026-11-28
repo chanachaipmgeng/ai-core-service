@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     train_auto_register: bool = True
     train_auto_activate: bool = False
 
+    # Materialize activated weights into a dir shared with vision (VISION_MODELS_DIR).
+    # Empty = activate updates pointer only (CI default).
+    registry_materialize_dir: str = ""
+    registry_materialize_on_activate: bool = True
+    # Optional POST target after materialize (e.g. http://vision:8090/v1/vision/reload)
+    vision_reload_url: str = ""
+
+    # Thin dataset stage root (default: {REGISTRY_DATA_DIR}/datasets)
+    dataset_stage_dir: str = ""
+
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}
 

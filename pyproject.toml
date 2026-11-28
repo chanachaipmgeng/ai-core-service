@@ -1,7 +1,7 @@
 [project]
 name = "ai-core-service"
-version = "0.4.0"
-description = "Shared AI core: llm-gateway, tts-stt, embeddings, face-inference, vision-inference, model-registry"
+version = "0.5.0"
+description = "Shared AI core: llm-gateway, tts-stt, embeddings, face-inference, vision-inference, model-registry, ops-console"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115.0",
@@ -17,6 +17,7 @@ dependencies = [
 dev = ["pytest>=8.3.0", "pytest-asyncio>=0.24.0", "anyio>=4.6.0"]
 face = ["opencv-python-headless>=4.10.0", "insightface>=0.7.3", "onnxruntime>=1.19.0"]
 vision = ["opencv-python-headless>=4.10.0", "ultralytics>=8.3.0", "onnxruntime>=1.19.0"]
+registry = ["boto3>=1.35.0", "ultralytics>=8.3.0"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

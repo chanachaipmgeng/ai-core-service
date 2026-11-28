@@ -1,12 +1,16 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    Shared Phase 1 AI gateway — llm-gateway, tts-stt, embedding-service.
-    Product grounding/prompts stay in consumer apps.
+    Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088
+    and Phase 2 face-inference on :8089.
+    Product grounding, galleries, and tenant match stay in consumer apps.
 servers:
   - url: http://localhost:8088
+    description: Phase 1 gateway (llm / stt / tts / text embeddings)
+  - url: http://localhost:8089
+    description: Phase 2 face-inference
 security:
   - ApiKeyAuth: []
 tags:
@@ -15,6 +19,7 @@ tags:
   - name: stt
   - name: tts
   - name: embeddings
+  - name: face
 paths:
   /health:
     get:
@@ -28,7 +33,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthOut"
+                oneOf:
+                  - $ref: "#/components/schemas/HealthOut"
+                  - $ref: "#/components/schemas/FaceHealthOut"
   /ready:
     get:
       tags: [health]
@@ -41,7 +48,11 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReadyOut"
+                oneOf:
+                  - $ref: "#/components/schemas/ReadyOut"
+                  - $ref: "#/components/schemas/FaceReadyOut"
+        "503":
+          $ref: "#/components/responses/Error"
   /v1/llm/generate:
     post:
       tags: [llm]
@@ -170,6 +181,172 @@ paths:
                 $ref: "#/components/schemas/EmbeddingsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/vision/face/detect:
+    post:
+      tags: [face]
+      summary: Detect faces (bboxes only)
+      operationId: faceDetect
+      servers:
+        - url: http://localhost:8089
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                detSize:
+                  type: integer
+                  description: Optional detector input size override
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FaceImageJsonRequest"
+      responses:
+        "200":
+          description: Detected faces
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaceDetectResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/vision/face/embed:
+    post:
+      tags: [face]
+      summary: Extract 512-d face embeddings (buffalo_l)
+      operationId: faceEmbed
+      servers:
+        - url: http://localhost:8089
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                maxFaces:
+                  type: integer
+                  default: 1
+                preCropped:
+                  type: boolean
+                  default: false
+                bbox:
+                  type: string
+                  description: Optional JSON array [x1,y1,x2,y2]
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FaceEmbedJsonRequest"
+      responses:
+        "200":
+          description: Embeddings (each vector length 512)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaceEmbedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/vision/face/quality:
+    post:
+      tags: [face]
+      summary: Enrollment / image quality gate
+      operationId: faceQuality
+      servers:
+        - url: http://localhost:8089
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                angle:
+                  type: string
+                  description: FRONT | LEFT | RIGHT | UP | DOWN
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FaceQualityJsonRequest"
+      responses:
+        "200":
+          description: Quality result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaceQualityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/vision/face/liveness:
+    post:
+      tags: [face]
+      summary: Passive / multi-frame liveness check
+      operationId: faceLiveness
+      servers:
+        - url: http://localhost:8089
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  minItems: 1
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FaceLivenessJsonRequest"
+      responses:
+        "200":
+          description: Liveness result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaceLivenessResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/vision/face/compare:
+    post:
+      tags: [face]
+      summary: Compare two 512-d embeddings (cosine distance)
+      operationId: faceCompare
+      servers:
+        - url: http://localhost:8089
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FaceCompareRequest"
+      responses:
+        "200":
+          description: Match decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaceCompareResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -327,3 +504,182 @@ components:
               type: integer
             requestId:
               type: string
+    FaceHealthOut:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: face
+        device:
+          type: string
+          example: cpu
+    FaceReadyOut:
+      type: object
+      required: [ready, modelLoaded, device]
+      properties:
+        ready:
+          type: boolean
+        modelLoaded:
+          type: boolean
+        device:
+          type: string
+        engine:
+          type: string
+          enum: [mock, insightface]
+        modelVersion:
+          type: string
+          example: buffalo_l
+    FaceBBox:
+      type: object
+      required: [x, y, width, height, score]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        width:
+          type: number
+        height:
+          type: number
+        score:
+          type: number
+    FaceImageJsonRequest:
+      type: object
+      required: [imageBase64]
+      properties:
+        imageBase64:
+          type: string
+          description: Raw or data-URL base64 image
+        detSize:
+          type: integer
+    FaceDetectResponse:
+      type: object
+      required: [width, height, faces]
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+        faces:
+          type: array
+          items:
+            $ref: "#/components/schemas/FaceBBox"
+    FaceEmbedJsonRequest:
+      type: object
+      required: [imageBase64]
+      properties:
+        imageBase64:
+          type: string
+        maxFaces:
+          type: integer
+          default: 1
+        preCropped:
+          type: boolean
+          default: false
+        bbox:
+          type: array
+          items:
+            type: number
+          minItems: 4
+          maxItems: 4
+          description: Optional [x1,y1,x2,y2]
+    FaceEmbedded:
+      type: object
+      required: [bbox, embedding]
+      properties:
+        bbox:
+          $ref: "#/components/schemas/FaceBBox"
+        embedding:
+          type: array
+          items:
+            type: number
+          minItems: 512
+          maxItems: 512
+        score:
+          type: number
+    FaceEmbedResponse:
+      type: object
+      required: [modelVersion, faces]
+      properties:
+        modelVersion:
+          type: string
+          example: buffalo_l
+        faces:
+          type: array
+          items:
+            $ref: "#/components/schemas/FaceEmbedded"
+    FaceQualityJsonRequest:
+      type: object
+      required: [imageBase64]
+      properties:
+        imageBase64:
+          type: string
+        angle:
+          type: string
+    FaceQualityResponse:
+      type: object
+      required: [ok, scores]
+      properties:
+        ok:
+          type: boolean
+        reason:
+          type: string
+        scores:
+          type: object
+          additionalProperties: true
+    FaceLivenessJsonRequest:
+      type: object
+      required: [imagesBase64]
+      properties:
+        imagesBase64:
+          type: array
+          items:
+            type: string
+          minItems: 1
+    FaceLivenessResponse:
+      type: object
+      required: [passed, scores]
+      properties:
+        passed:
+          type: boolean
+        reason:
+          type: string
+        scores:
+          type: object
+          additionalProperties: true
+    FaceCompareRequest:
+      type: object
+      required: [embeddingA, embeddingB]
+      properties:
+        embeddingA:
+          type: array
+          items:
+            type: number
+          minItems: 512
+          maxItems: 512
+        embeddingB:
+          type: array
+          items:
+            type: number
+          minItems: 512
+          maxItems: 512
+        threshold:
+          type: number
+          default: 0.4
+          description: Cosine distance threshold (match when distance < threshold)
+    FaceCompareResponse:
+      type: object
+      required: [match, distance, similarity, threshold]
+      properties:
+        match:
+          type: boolean
+        distance:
+          type: number
+        similarity:
+          type: number
+        threshold:
+          type: number

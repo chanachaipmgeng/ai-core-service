@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 os.environ["VISION_ENGINE"] = "mock"
 os.environ["CORE_API_KEYS"] = "test-vision-key"
 os.environ["VISION_REQUIRE_MODEL"] = "false"
+os.environ["VISION_ALLOW_CPU_FALLBACK"] = "true"
 
 
 @pytest.fixture()

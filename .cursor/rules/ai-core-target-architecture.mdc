@@ -5,14 +5,15 @@ alwaysApply: true
 
 # AI-core target architecture
 
-The blueprint is not built and is not `contracts/openapi.yaml`. Do not add a second door or a second architecture. Ports stay gateway `:8088`, face `:8089`, vision `:8090`, registry+train `:8091`, console `:8092`.
+Triton, vLLM/TGI, OCR, RAG, stream, and guardrails engines are not built. Do not add a second door or a second architecture. Ports stay gateway `:8088`, face `:8089`, vision `:8090`, registry+train `:8091`, console `:8092`. The Mgmt BFF on `:8093` is the only door.
 
 ## Do
 
 - Send callers through the Mgmt BFF `:8093` (`/v1/core/*`). Empty `AI_CORE_MGMT_URL` keeps the product-local engine (dual-path).
-- Return `job_id` for new heavy work (train, video, batch OCR). The caller polls `GET` or registers a webhook. When a queue is built, pick Redis+Celery or RabbitMQ, not both.
-- Bind `X-API-Key` or Bearer to `project_id`. Put rate limit, token quota, and the circuit breaker on the BFF. Accept URL, base64, or multipart.
-- Keep Triton as the ADR-008 stub until Vision/Face serving is real. The LLM serving target is vLLM or TGI.
+- Heavy work (train, video, batch OCR) is `POST /v1/core/jobs` and returns `job_id`. Poll `GET /v1/core/jobs/{job_id}` or pass `webhook_url`. The queue is in-process (`JOB_QUEUE_BACKEND=memory`, worker inside the BFF). The only swap is Redis (`JOB_QUEUE_BACKEND=redis` and `python -m app.jobs.worker`). Do not add RabbitMQ or Celery beside it.
+- Video and batch OCR jobs are stub-tracked. Train is handed to registry when `JOB_TRAIN_EXECUTOR=registry`.
+- `X-API-Key` or Bearer resolves to `project_id`. Store key hashes only. Rate limit, token quota, and a per-project circuit breaker run on `/v1/core/*` (`CONTROLS_BACKEND=memory`; Redis is the same swap, not a second limiter).
+- Keep Triton as a stub until Vision/Face serving is real. The LLM serving target is vLLM or TGI. Do not document those engines in `contracts/openapi.yaml` until they exist.
 
 ## Don't
 

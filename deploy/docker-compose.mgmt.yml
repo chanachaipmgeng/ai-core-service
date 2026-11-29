@@ -13,6 +13,13 @@ services:
     environment:
       CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
       PROXY_API_KEY: ${PROXY_API_KEY:-}
+      # In-process queue and limiter. Set both to redis (and REDIS_URL) together; do not add RabbitMQ.
+      JOB_QUEUE_BACKEND: ${JOB_QUEUE_BACKEND:-memory}
+      CONTROLS_BACKEND: ${CONTROLS_BACKEND:-memory}
+      REDIS_URL: ${REDIS_URL:-}
+      JOB_TRAIN_EXECUTOR: ${JOB_TRAIN_EXECUTOR:-registry}
+      SERVICE_PROJECT_ID: ${SERVICE_PROJECT_ID:-service}
+      # PROJECT_API_KEYS: '[{"project_id":"demo","key":"...","rate_limit_per_min":60,"token_quota":100000}]'
       GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:8088}
       FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
       VISION_URL: ${VISION_URL:-http://host.docker.internal:8090}

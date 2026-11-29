@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Header, HTTPException, Request, Response, status
 
-from app.core.auth import require_api_key
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
 
@@ -35,7 +34,6 @@ async def proxy_core(
     process: str,
     path: str,
     request: Request,
-    _key: str = Depends(require_api_key),
     x_tenant_id: Annotated[str | None, Header()] = None,
 ) -> Response:
     settings = get_settings()
@@ -56,10 +54,15 @@ async def proxy_core(
     headers: dict[str, str] = {}
     for k, v in request.headers.items():
         lk = k.lower()
-        if lk in HOP_BY_HOP or lk == "x-api-key":
+        if lk in HOP_BY_HOP or lk in {"x-api-key", "authorization"}:
             continue
         headers[k] = v
-    headers["X-API-Key"] = settings.outbound_key() or _key
+    outbound = settings.outbound_key()
+    if outbound:
+        headers["X-API-Key"] = outbound
+    project_id = getattr(request.state, "project_id", None)
+    if project_id:
+        headers["X-Project-Id"] = str(project_id)
     if x_tenant_id:
         headers["X-Tenant-Id"] = x_tenant_id
 

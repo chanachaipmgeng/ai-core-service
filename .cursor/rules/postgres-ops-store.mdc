@@ -1,0 +1,33 @@
+---
+description: After ADR-012, what OPS_STORE_BACKEND=postgres keeps across a restart, and what stays in memory. Do not store raw API keys or rebuild spent quota from usage_logs.
+alwaysApply: true
+---
+
+# Postgres ops store (ADR-012)
+
+One concern: durable rows versus process memory. `OPS_STORE_BACKEND=postgres` is the same ops store as `memory` and `fs`, not a second directory. Pytest stays on `memory`.
+
+## Durable
+
+When `OPS_STORE_BACKEND=postgres`:
+
+- `projects`, including `quota_config`
+- `api_keys` — sha256 `key_hash` only. The raw key is returned once and is not a column.
+- `usage_logs`
+- `audit_logs`
+- in-process jobs — the `jobs` table only while `JOB_QUEUE_BACKEND=memory` (one BFF worker). Redis does not also write that table.
+
+## Still in memory
+
+- Rate-limit window
+- Spent-token counter (`tokens_used`)
+- Circuit breaker
+- GPU reports. Postgres does not store them (`fs` still writes them into `ops.json`). `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`.
+
+The first three stay on `CONTROLS_BACKEND` (memory by default; Redis is that same swap, not a second limiter). Do not rebuild the spent-token counter from `usage_logs` unless asked. A memory-backend restart admits requests again until that counter reaches the quota. Usage totals still include the earlier calls. Do not store raw API keys.
+
+## Example
+
+Do: insert the project and the sha256 key hash, and leave `tokens_used` in the process.
+
+Don't: write the raw key into `api_keys`, or set the spent quota from `SUM(usage_logs)` after a restart.

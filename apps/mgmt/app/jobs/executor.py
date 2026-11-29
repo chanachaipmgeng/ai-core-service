@@ -1,8 +1,9 @@
 """Executors for queued work.
 
-Train can hand off to the registry process. OCR runs the text/PDF engine when
-a document is attached. RAG ingest writes the in-memory index. Video and stream
-jobs record status only. ``set_executor_override`` is the test seam.
+Train can hand off to the registry process. OCR runs text, PDF, and PNG/JPEG
+when a document is attached. RAG ingest writes the project index selected by
+OPS_STORE_BACKEND. Video and stream jobs record status only.
+``set_executor_override`` is the test seam.
 """
 
 from __future__ import annotations

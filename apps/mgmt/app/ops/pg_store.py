@@ -1,7 +1,8 @@
 """Postgres OpsStore. Same methods as the memory store.
 
 Tables: projects, api_keys (sha256 only), usage_logs, audit_logs, media_images,
-project_controls, gpu_reports. ``media_images`` is metadata only (no file bytes).
+project_controls, gpu_reports, rag_documents, and rag_chunks (JSON embeddings).
+``media_images`` is metadata only (no file bytes).
 Bytes stay on the registry artifact path.
 In-process jobs are written by ``PostgresJobQueue``, not by this class.
 ``rebuild_control_state`` sets ``tokens_used`` from ``SUM(usage_logs.tokens)`` and

@@ -137,7 +137,9 @@ describe("inference adapter facts", () => {
   it("describes every job type the queue accepts", () => {
     expect(Object.keys(JOB_TYPE_NOTES).sort()).toEqual([...CORE_JOB_TYPES].sort());
     expect(JOB_TYPE_NOTES.video).toContain("Status only");
-    expect(SURFACE_NOTES.ocr).toContain("pixel_ocr=false");
+    expect(SURFACE_NOTES.ocr).toContain("pixel_ocr=true");
+    expect(SURFACE_NOTES.ocr).toContain("RapidOCR");
     expect(SURFACE_NOTES.rag).toContain("project_id");
+    expect(SURFACE_NOTES.rag).toContain("postgres");
   });
 });

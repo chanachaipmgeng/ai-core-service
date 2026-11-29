@@ -30,6 +30,8 @@ from app.ops.identity import required_scope, resolve_caller, submitted_job_type
 from app.ops.artifacts import build_artifact_store
 from app.ops.preview import clip_bytes, error_text, input_preview, materialize
 from app.ops.store import OpsStoreSurface, build_ops_store
+from app.services.ocr_engine import require_image_ocr
+from app.services.rag_store import bind_rag_store, build_rag_store, reset_rag_store
 
 _MEMORY_BACKENDS = {"memory", "inmemory", "in-memory", "in-process", "inprocess", "local"}
 
@@ -43,9 +45,11 @@ async def lifespan(app: FastAPI):
     worker: asyncio.Task[None] | None = None
     stop = asyncio.Event()
     try:
+        require_image_ocr()
         store.apply_policies(keys)
         app.state.keys = keys
         app.state.ops = store
+        bind_rag_store(build_rag_store(settings))
         app.state.artifacts = build_artifact_store(settings)
         app.state.controls = build_controls(settings, keys, store)
         queue = build_queue(settings)
@@ -68,16 +72,18 @@ async def lifespan(app: FastAPI):
             close = getattr(resource, "close", None)
             if callable(close):
                 close()
+        reset_rag_store()
         await close_http_client()
 
 
 app = FastAPI(
     title="AI Core Management",
-    version="0.10.0",
+    version="0.11.0",
     description=(
         "Ops Console BFF: status, reverse proxy, async jobs, per-project limits, "
-        "projects, audit, and project-scoped dataset and gallery images, plus OCR, RAG, "
-        "stream status, guardrails, and inference adapters"
+        "projects, audit, and project-scoped dataset and gallery images, plus OCR "
+        "(text, PDF, PNG/JPEG), a per-project RAG index, stream status, guardrails, "
+        "and inference adapters"
     ),
     lifespan=lifespan,
 )

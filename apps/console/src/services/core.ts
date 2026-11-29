@@ -15,8 +15,8 @@ export const TRITON_INFER_OFFERED = false;
 
 export const SURFACE_NOTES = {
   jobs: "The BFF has no job list. This screen shows ids you submit or look up, for this key's project.",
-  ocr: "UTF-8 text and a digital PDF text layer are read here. Image bytes come back with engine=none, empty pages, and pixel_ocr=false.",
-  rag: "Chunks stay in the BFF process and are filtered by project_id. The default embedder is the local token hash. This is the in-memory index.",
+  ocr: "UTF-8 text and a digital PDF text layer are read here. PNG and JPEG pixels are read with RapidOCR and pixel_ocr=true. Other images stay empty, and no text is invented. live_model stays false.",
+  rag: "Chunks and vectors are stored for this project_id using the ops-store backend (memory, fs, or postgres). Query reads that index. The default embedder is the local token hash. This is not GraphRAG.",
   stream: "A source is stored with ingest=false and live=false. The status job records the registration. The process leaves the URL closed.",
   guardrails: "PII and prompt-injection checks use the rule engine. model_invoked is false. A failed eval with block promote stops activate and deploy for that project and model version.",
   adapters:
@@ -26,9 +26,9 @@ export const SURFACE_NOTES = {
 export const JOB_TYPE_NOTES: Record<CoreJobType, string> = {
   train: "Handed to registry when JOB_TRAIN_EXECUTOR=registry.",
   video: "Status only. The worker records the job and leaves the video closed.",
-  ocr: "Runs the text and PDF engine when a document is attached. With no document the job stays status-only.",
+  ocr: "Runs text, PDF, and PNG/JPEG OCR when a document is attached. With no document the job stays status-only.",
   stream: "Status only. ingest stays false.",
-  rag: "Writes this project's in-memory index. Requires the rag scope.",
+  rag: "Writes this project's index (memory, fs, or postgres). Requires the rag scope.",
 };
 
 export type CoreJob = {

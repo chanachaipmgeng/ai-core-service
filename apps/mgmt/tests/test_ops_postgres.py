@@ -173,6 +173,8 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
             "media_images",
             "project_controls",
             "gpu_reports",
+            "rag_documents",
+            "rag_chunks",
         }
         columns = {
             table: {row[0] for row in conn.execute(
@@ -394,3 +396,63 @@ def test_inflight_and_half_open_probe_reset_on_startup(monkeypatch: pytest.Monke
     with _client(monkeypatch, postgres_url, BREAKER_MAX_INFLIGHT="1") as client:
         probed = client.get("/v1/core/gateway/health", headers={"X-API-Key": secret})
         assert probed.status_code == 502, probed.text
+
+
+def test_postgres_rag_query_reads_durable_rows(monkeypatch: pytest.MonkeyPatch, postgres_url: str):
+    psycopg = pytest.importorskip("psycopg")
+    with _client(monkeypatch, postgres_url, RAG_EMBED_BACKEND="hash") as client:
+        saved = client.post(
+            "/v1/core/rag/documents",
+            headers=SERVICE,
+            json={"title": "Dock", "text": "spare pump on the dock"},
+        )
+        assert saved.status_code == 200, saved.text
+        body = saved.json()
+        assert body["index"] == "postgres"
+        assert body["project_id"] == "service"
+        doc_id = body["document_id"]
+        issued = client.post(
+            "/v1/mgmt/projects",
+            headers=SERVICE,
+            json={"projectId": "other", "name": "Other", "rateLimitPerMin": 100, "tokenQuota": 1000},
+        )
+        assert issued.status_code == 201, issued.text
+        other_key = client.post(
+            "/v1/mgmt/projects/other/keys",
+            headers=SERVICE,
+            json={"name": "rag", "scopes": ["rag"]},
+        ).json()["key"]
+
+    with psycopg.connect(postgres_url, connect_timeout=3) as conn:
+        row = conn.execute(
+            "SELECT project_id, chunk_text, jsonb_typeof(embedding) FROM rag_chunks WHERE document_id = %s",
+            (doc_id,),
+        ).fetchone()
+        assert row[0] == "service"
+        assert "pump" in row[1]
+        assert row[2] == "array"
+        extensions = {item[0] for item in conn.execute("SELECT extname FROM pg_extension").fetchall()}
+        assert "vector" not in extensions
+
+    with _client(monkeypatch, postgres_url, RAG_EMBED_BACKEND="hash") as client:
+        found = client.post(
+            "/v1/core/rag/query",
+            headers=SERVICE,
+            json={"query": "pump", "top_k": 3},
+        )
+        assert found.status_code == 200, found.text
+        payload = found.json()
+        assert payload["index"] == "postgres"
+        assert payload["matches"]
+        assert payload["matches"][0]["document_id"] == doc_id
+        assert payload["matches"][0]["project_id"] == "service"
+        assert "pump" in payload["matches"][0]["text"]
+        hidden = client.get("/v1/core/rag/documents", headers={"X-API-Key": other_key})
+        assert hidden.status_code == 200, hidden.text
+        assert hidden.json()["documents"] == []
+        missed = client.post(
+            "/v1/core/rag/query",
+            headers={"X-API-Key": other_key},
+            json={"query": "pump"},
+        )
+        assert missed.json()["matches"] == []

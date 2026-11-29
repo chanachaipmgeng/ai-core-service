@@ -232,7 +232,7 @@ export function RagPanel() {
       </div>
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2>Documents</h2>
-        {documents.length === 0 ? <p className="hint">This project has no documents in the process index.</p> : null}
+        {documents.length === 0 ? <p className="hint">This project has no documents in the index.</p> : null}
         {documents.length > 0 ? (
           <table className="ops-table">
             <thead>

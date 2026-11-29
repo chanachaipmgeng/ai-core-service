@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import time
 from contextlib import contextmanager
@@ -127,6 +128,20 @@ class _Resp:
         return json.loads(self.text)
 
 
+def _raster(word: str, fmt: str) -> bytes:
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (800, 220), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((24, 48), word, fill="black", font=ImageFont.load_default(size=96))
+    buffer = io.BytesIO()
+    if fmt == "JPEG":
+        image.save(buffer, format=fmt, quality=95)
+    else:
+        image.save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
 def test_ocr_reads_text_pdf_and_refuses_pixels(monkeypatch: pytest.MonkeyPatch):
     pdf = _pdf("Hello PDF")
     with mgmt_client(monkeypatch) as client:
@@ -160,7 +175,20 @@ def test_ocr_reads_text_pdf_and_refuses_pixels(monkeypatch: pytest.MonkeyPatch):
         assert image.json()["engine"] == "none"
         assert image.json()["pages"] == []
         assert image.json()["pixel_ocr"] is False
+        assert image.json()["live_model"] is False
         assert "not-pixels" not in image.text
+        assert "no text was invented" in image.json()["message"].lower()
+
+        gif = client.post(
+            "/v1/core/ocr",
+            headers=ALPHA,
+            files={"file": ("anim.gif", b"GIF89a not-a-frame", "image/gif")},
+        )
+        assert gif.status_code == 200, gif.text
+        assert gif.json()["engine"] == "none"
+        assert gif.json()["pixel_ocr"] is False
+        assert gif.json()["pages"] == []
+        assert "not-a-frame" not in gif.text
 
         digital = client.post(
             "/v1/core/ocr",
@@ -171,6 +199,72 @@ def test_ocr_reads_text_pdf_and_refuses_pixels(monkeypatch: pytest.MonkeyPatch):
         assert digital.json()["engine"] == "pypdf"
         assert digital.json()["live_model"] is False
         assert "Hello PDF" in digital.json()["pages"][0]["text"]
+        assert digital.json()["pixel_ocr"] is False
+
+
+def test_ocr_reads_png_and_jpeg_pixels(monkeypatch: pytest.MonkeyPatch):
+    png = _raster("HELLO", "PNG")
+    jpeg = _raster("DOCK PUMP", "JPEG")
+    blank = _raster_blank()
+    with mgmt_client(monkeypatch) as client:
+        png_response = client.post(
+            "/v1/core/ocr",
+            headers=ALPHA,
+            files={"file": ("page.png", png, "image/png")},
+        )
+        assert png_response.status_code == 200, png_response.text
+        png_body = png_response.json()
+        assert png_body["engine"] == "rapidocr"
+        assert png_body["pixel_ocr"] is True
+        assert png_body["live_model"] is False
+        assert png_body["project_id"] == "alpha"
+        assert "HELLO" in png_body["pages"][0]["text"].upper()
+
+        jpeg_response = client.post(
+            "/v1/core/ocr",
+            headers=ALPHA,
+            files={"file": ("page.jpg", jpeg, "image/jpeg")},
+        )
+        assert jpeg_response.status_code == 200, jpeg_response.text
+        assert jpeg_response.json()["engine"] == "rapidocr"
+        assert jpeg_response.json()["pixel_ocr"] is True
+        assert "DOCK" in jpeg_response.json()["pages"][0]["text"].upper()
+        assert "PUMP" in jpeg_response.json()["pages"][0]["text"].upper()
+
+        empty = client.post(
+            "/v1/core/ocr",
+            headers=ALPHA,
+            files={"file": ("blank.png", blank, "image/png")},
+        )
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["engine"] == "rapidocr"
+        assert empty.json()["pixel_ocr"] is True
+        assert empty.json()["pages"][0]["text"].strip() == ""
+
+        created = client.post(
+            "/v1/core/jobs",
+            headers=ALPHA,
+            data={"type": "ocr"},
+            files={"file": ("page.png", png, "image/png")},
+        )
+        assert created.status_code == 202, created.text
+        finished = _poll(client, created.json()["job_id"], ALPHA)
+        assert finished["status"] == "succeeded"
+        assert finished["result"]["engine"] == "rapidocr"
+        assert finished["result"]["pixel_ocr"] is True
+        assert finished["result"]["live_model"] is False
+        assert "HELLO" in finished["result"]["documents"][0]["pages"][0]["text"].upper()
+        hidden = client.get(f"/v1/core/jobs/{created.json()['job_id']}", headers=BETA)
+        assert hidden.status_code == 404
+
+
+def _raster_blank() -> bytes:
+    from PIL import Image
+
+    image = Image.new("RGB", (800, 220), "white")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def test_ocr_url_is_a_real_fetch_and_batch_returns_job_id(monkeypatch: pytest.MonkeyPatch):
@@ -307,6 +401,43 @@ def test_rag_is_isolated_and_batch_ingest_is_a_job(monkeypatch: pytest.MonkeyPat
             json={"type": "rag", "payload": {"documents": [{"text": "nope"}]}},
         )
         assert blocked.status_code == 403
+
+
+def test_rag_fs_query_reads_the_persisted_index(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    directory = tmp_path / "ops"
+    with mgmt_client(monkeypatch, OPS_STORE_BACKEND="fs", OPS_STORE_DIR=str(directory)) as client:
+        saved = client.post(
+            "/v1/core/rag/documents",
+            headers=ALPHA,
+            json={"title": "Dock", "text": "spare pump on the dock"},
+        )
+        assert saved.status_code == 200, saved.text
+        body = saved.json()
+        assert body["index"] == "fs"
+        assert body["project_id"] == "alpha"
+        doc_id = body["document_id"]
+    stored = (directory / "rag.json").read_text(encoding="utf-8")
+    assert doc_id in stored
+    assert "spare pump on the dock" in stored
+    assert '"vector"' in stored
+    with mgmt_client(monkeypatch, OPS_STORE_BACKEND="fs", OPS_STORE_DIR=str(directory)) as client:
+        found = client.post("/v1/core/rag/query", headers=ALPHA, json={"query": "pump", "top_k": 3})
+        assert found.status_code == 200, found.text
+        payload = found.json()
+        assert payload["index"] == "fs"
+        assert payload["matches"]
+        assert payload["matches"][0]["document_id"] == doc_id
+        assert payload["matches"][0]["project_id"] == "alpha"
+        assert "pump" in payload["matches"][0]["text"]
+        hidden = client.get("/v1/core/rag/documents", headers=BETA)
+        assert hidden.json()["documents"] == []
+        assert hidden.json()["index"] == "fs"
+        missed = client.post("/v1/core/rag/query", headers=BETA, json={"query": "pump"})
+        assert missed.json()["matches"] == []
+        removed = client.delete(f"/v1/core/rag/documents/{doc_id}", headers=ALPHA)
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["index"] == "fs"
+    assert doc_id not in (directory / "rag.json").read_text(encoding="utf-8")
 
 
 def test_rag_gateway_embed_is_a_real_call_and_does_not_fall_back(monkeypatch: pytest.MonkeyPatch):

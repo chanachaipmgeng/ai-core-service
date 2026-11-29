@@ -4,7 +4,9 @@
 ``OPS_STORE_BACKEND=fs`` writes one JSON file, including GPU reports and image metadata.
 ``OPS_STORE_BACKEND=postgres`` is this same store (see ``pg_store``): projects,
 key hashes, usage_logs, audit_logs, in-process jobs, dataset/gallery image metadata,
-project_controls, and gpu_reports. Image bytes stay on the registry artifact path.
+project_controls, gpu_reports, and RAG documents with JSON chunk embeddings.
+Image bytes stay on the registry artifact path. The RAG file for ``fs`` is
+``OPS_STORE_DIR/rag.json``.
 On postgres, spent tokens are rebuilt from usage_logs at startup.
 memory and fs keep the rate window, spent tokens, and circuit breaker in the
 process. Do not add a second directory.
@@ -70,7 +72,11 @@ STORE_NOTE = (
     "Image bytes stay on the registry artifact path. "
     "On postgres startup, spent tokens are SUM(usage_logs.tokens), so a restart does not "
     "re-admit a project that already hit quota. memory and fs keep the rate window, spent "
-    "tokens, and circuit breaker in the process (CONTROLS_BACKEND=memory; Redis is that same swap)."
+    "tokens, and circuit breaker in the process (CONTROLS_BACKEND=memory; Redis is that same swap). "
+    "RAG documents and chunk embeddings for a project_id use this same backend: process memory, "
+    "OPS_STORE_DIR/rag.json, or rag_documents and rag_chunks. Embeddings are JSON and cosine "
+    "runs in the BFF. There is no vector extension. Stream registrations and guardrail evals "
+    "stay in the process."
 )
 
 

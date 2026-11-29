@@ -2,7 +2,9 @@
 
 This repo has no migration tool. ``ensure_schema`` is idempotent and is the
 only schema step. There is no vector extension and no second directory of tables.
-``media_images`` stores dataset and gallery metadata (no file bytes, no bytea).
+``rag_documents`` and ``rag_chunks`` hold one project's chunk embeddings as JSON.
+Cosine runs in the BFF. ``media_images`` stores dataset and gallery metadata
+(no file bytes, no bytea).
 ``project_controls`` holds the rate window and circuit breaker. Spent tokens in
 that row are rebuilt from ``usage_logs`` on startup. ``gpu_reports`` holds worker
 GPU posts. There is no table named ``gpu``.
@@ -121,6 +123,30 @@ _STATEMENTS: tuple[str, ...] = (
     """,
     "CREATE INDEX IF NOT EXISTS jobs_project_status_idx ON jobs (project_id, status)",
     "CREATE INDEX IF NOT EXISTS media_images_project_kind_idx ON media_images (project_id, kind, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS rag_documents (
+        document_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        chunk_count INTEGER NOT NULL,
+        engine TEXT NOT NULL,
+        truncated BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rag_chunks (
+        chunk_id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES rag_documents (document_id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        chunk_text TEXT NOT NULL,
+        embedding JSONB NOT NULL,
+        engine TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS rag_documents_project_idx ON rag_documents (project_id, document_id)",
+    "CREATE INDEX IF NOT EXISTS rag_chunks_project_idx ON rag_chunks (project_id, document_id)",
 )
 
 

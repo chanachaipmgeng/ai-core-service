@@ -6,7 +6,7 @@ Accepted (2026-11-29)
 
 ## Context
 
-PR #14 added projects, keys, usage, and audit, and left the Ops Console dataset and gallery manager out. Operators need to upload and list training images and a face gallery per `project_id`. The Face lab already keeps a compare list in browser `localStorage`. That list must not become the product enroll database. Product galleries, 1:N, and attendance stay in the product repos. Image bytes already have a home: the registry artifact path (`REGISTRY_BACKEND=mock|fs|s3`, `blobs/{sha256}`). [ADR-012](012-postgres-ops-store.md) made the ops store `memory|fs|postgres` for metadata. Rate-limit counters stay in memory.
+PR #14 added projects, keys, usage, and audit, and left the Ops Console dataset and gallery manager out. Operators need to upload and list training images and a face gallery per `project_id`. The Face lab already keeps a compare list in browser `localStorage`. That list must not become the product enroll database. Product galleries, 1:N, and attendance stay in the product repos. Image bytes already have a home: the registry artifact path (`REGISTRY_BACKEND=mock|fs|s3`, `blobs/{sha256}`). [ADR-012](012-postgres-ops-store.md) made the ops store `memory|fs|postgres` for metadata. On postgres the rate window, spent-token counter, and circuit breaker live in `project_controls`. memory and fs keep those counters in the process. This change does not alter `CONTROLS_BACKEND`.
 
 ## Decision
 

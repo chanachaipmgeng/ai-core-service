@@ -50,7 +50,7 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 - `GET /v1/mgmt/usage` and `GET /v1/mgmt/audit?project_id=` — requests, tokens, average latency, and the call log  
 - `GET /v1/mgmt/gpu` — unavailable until `POST /v1/mgmt/gpu/report` (same honesty as train worker reports)  
 - `GET/POST /v1/mgmt/media` — training images (`kind=dataset`) and an ops face gallery (`kind=gallery`) for one `project_id`. Bytes use the registry artifact path. Metadata is the ops store. This is not the product gallery.
-- `OPS_STORE_BACKEND=memory` (default, pytest), `fs`, or `postgres`. The mgmt compose file starts Postgres and sets `postgres`. That database holds projects, hashed keys, usage logs, audit logs, in-process jobs, and image metadata. Rate-limit counters and GPU reports stay in the BFF process
+- `OPS_STORE_BACKEND=memory` (default, pytest), `fs`, or `postgres`. The mgmt compose file starts Postgres and sets `postgres`. That database holds projects, hashed keys, usage logs, audit logs, in-process jobs, image metadata, the rate window, the spent-token counter (rebuilt from usage on startup), the circuit breaker, and GPU reports. memory and fs keep the rate window, spent tokens, and circuit breaker in the BFF process
 
 ## Quick start — registry (mock + stub train)
 

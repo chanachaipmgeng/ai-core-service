@@ -15,12 +15,15 @@ info:
     X-API-Key or Bearer resolves to project_id. Issued keys are stored as sha256 only;
     the raw key is returned once from POST /v1/mgmt/projects/{projectId}/keys.
     Ops store is memory (default, pytest), fs, or postgres. Compose starts Postgres for mgmt:
-    projects, hashed keys, usage_logs, audit logs, in-process jobs, and image metadata.
-    Image bytes use the registry artifact path (REGISTRY_BACKEND mock|fs|s3, blobs/{sha256}).
-    Rate-limit counters and GPU reports stay in memory. No vector DB.
-    GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report.
+    projects, hashed keys, usage_logs, audit logs, in-process jobs, image metadata,
+    project_controls, and gpu_reports. Image bytes use the registry artifact path
+    (REGISTRY_BACKEND mock|fs|s3, blobs/{sha256}).
+    On postgres, spent tokens are rebuilt from usage_logs at startup.
+    memory and fs keep the rate window, spent tokens, and circuit breaker in the process.
+    No vector DB.
+    GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. Postgres keeps the last report.
     Ops /v1/mgmt/media is not the product gallery, enroll, or attendance source of truth.
-    No Triton, OCR, or RAG. Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
+    No Triton, OCR, or RAG. Product grounding, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
     Triton, vLLM, OCR, RAG, stream, and guardrails engines are not part of this contract.
 servers:
@@ -1293,6 +1296,7 @@ paths:
         `available` is false on hosts with no reporter, including CI.
         `reportShape` is the body a worker posts to /v1/mgmt/gpu/report.
         This process does not invent NVIDIA metrics.
+        Postgres keeps the last report across a restart. memory drops it. fs keeps it in ops.json.
       operationId: getOpsGpu
       servers:
         - url: http://localhost:8093
@@ -2544,7 +2548,7 @@ components:
           enum: [memory, fs, postgres]
         note:
           type: string
-          description: memory, fs, or postgres persistence. Rate-limit counters and GPU reports stay in memory.
+          description: memory, fs, or postgres persistence. postgres also keeps project_controls and gpu_reports. memory and fs keep the rate window and breaker in the process.
     OpsKey:
       type: object
       required: [projectId, keyHash, scopes]

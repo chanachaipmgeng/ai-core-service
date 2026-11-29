@@ -1,9 +1,11 @@
-"""Postgres OpsStore. Same methods as the memory store. GPU reports stay in memory.
+"""Postgres OpsStore. Same methods as the memory store.
 
-Tables: projects, api_keys (sha256 only), usage_logs, audit_logs, media_images.
-``media_images`` is metadata only (no file bytes). Bytes stay on the registry artifact path.
+Tables: projects, api_keys (sha256 only), usage_logs, audit_logs, media_images,
+project_controls, gpu_reports. ``media_images`` is metadata only (no file bytes).
+Bytes stay on the registry artifact path.
 In-process jobs are written by ``PostgresJobQueue``, not by this class.
-Rate-limit counters stay in ``CONTROLS_BACKEND`` and are not rebuilt from usage_logs.
+``rebuild_control_state`` sets ``tokens_used`` from ``SUM(usage_logs.tokens)`` and
+clears in-flight slots. ``CONTROLS_BACKEND=redis`` does not call that method.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.keys import KeyDirectory, ProjectPolicy, valid_project_id
+from app.ops.control_state import control_values, runtime_from_row
 from app.ops.pg import connect, isoformat_z, jsonb, parse_ts
 from app.ops.schema import ensure_schema
 from app.ops.store import (
@@ -33,7 +36,6 @@ class PostgresOpsStore:
     def __init__(self, url: str) -> None:
         self.backend = "postgres"
         self._lock = threading.Lock()
-        self._gpu: dict[str, dict] = {}
         self._conn = connect(url)
         try:
             ensure_schema(self._conn)
@@ -352,21 +354,116 @@ class PostgresOpsStore:
 
         return self._run(read)
 
+    def rebuild_control_state(self) -> None:
+        """Spent quota becomes SUM(usage_logs.tokens). In-flight slots die with the process."""
+
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO project_controls (project_id, tokens_used)
+                SELECT project_id, COALESCE(SUM(tokens), 0)::int
+                FROM usage_logs
+                GROUP BY project_id
+                ON CONFLICT (project_id) DO UPDATE
+                SET tokens_used = EXCLUDED.tokens_used,
+                    inflight = 0,
+                    probe = FALSE
+                """
+            )
+            conn.execute(
+                """
+                UPDATE project_controls
+                SET tokens_used = 0,
+                    inflight = 0,
+                    probe = FALSE
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM usage_logs
+                    WHERE usage_logs.project_id = project_controls.project_id
+                )
+                """
+            )
+
+        self._run(write)
+
+    def mutate_control(self, project_id: str, step):
+        """Read-modify-write one project's rate window and breaker under a row lock."""
+
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO project_controls (project_id) VALUES (%s)
+                ON CONFLICT (project_id) DO NOTHING
+                """,
+                (project_id,),
+            )
+            row = conn.execute(
+                "SELECT * FROM project_controls WHERE project_id = %s FOR UPDATE",
+                (project_id,),
+            ).fetchone()
+            updated, extra = step(runtime_from_row(row))
+            values = control_values(updated)
+            values["project_id"] = project_id
+            conn.execute(
+                """
+                UPDATE project_controls SET
+                    tokens_used = %(tokens_used)s,
+                    window_start = %(window_start)s,
+                    window_count = %(window_count)s,
+                    inflight = %(inflight)s,
+                    failures = %(failures)s,
+                    state = %(state)s,
+                    opened_at = %(opened_at)s,
+                    probe = %(probe)s
+                WHERE project_id = %(project_id)s
+                """,
+                values,
+            )
+            return extra
+
+        return self._run(write)
+
     def report_gpu(self, worker_id: str, gpu: dict | None, detail: str | None) -> dict:
+        reported_at = datetime.now(timezone.utc)
         row = {
             "workerId": worker_id,
             "gpu": gpu,
-            "reportedAt": isoformat_z(datetime.now(timezone.utc)),
+            "reportedAt": isoformat_z(reported_at),
             "detail": detail,
         }
-        with self._lock:
-            self._gpu[worker_id] = row
+
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO gpu_reports (worker_id, gpu, detail, reported_at)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (worker_id) DO UPDATE SET
+                    gpu = EXCLUDED.gpu,
+                    detail = EXCLUDED.detail,
+                    reported_at = EXCLUDED.reported_at
+                """,
+                (worker_id, jsonb(gpu) if gpu is not None else None, detail, reported_at),
+            )
             return dict(row)
 
+        return self._run(write)
+
     def gpu_snapshot(self) -> dict:
-        with self._lock:
-            reported = [dict(row) for row in self._gpu.values()]
-        return assemble_gpu_snapshot(reported)
+        def read(conn):
+            rows = conn.execute(
+                "SELECT worker_id, gpu, detail, reported_at FROM gpu_reports ORDER BY worker_id"
+            ).fetchall()
+            reported = [
+                {
+                    "workerId": row["worker_id"],
+                    "gpu": row["gpu"],
+                    "reportedAt": isoformat_z(row["reported_at"]),
+                    "detail": row["detail"],
+                }
+                for row in rows
+            ]
+            return assemble_gpu_snapshot(reported)
+
+        return self._run(read)
 
     def add_image(
         self,
@@ -481,7 +578,7 @@ class PostgresOpsStore:
         return self._run(write)
 
     def contains_secret(self, secret: str) -> bool:
-        """True when a raw key leaked into Postgres or the in-memory GPU snapshot."""
+        """True when a raw key leaked into a Postgres column. Tests use this."""
         if not secret:
             return False
         needle = secret
@@ -531,15 +628,24 @@ class PostgresOpsStore:
                            OR strpos(COALESCE(error, ''), %(s)s) > 0
                            OR strpos(COALESCE(webhook_url, ''), %(s)s) > 0
                     )
+                    OR EXISTS (
+                        SELECT 1 FROM gpu_reports
+                        WHERE strpos(COALESCE(gpu::text, ''), %(s)s) > 0
+                           OR strpos(COALESCE(detail, ''), %(s)s) > 0
+                           OR strpos(worker_id, %(s)s) > 0
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM project_controls
+                        WHERE strpos(project_id, %(s)s) > 0
+                           OR strpos(state, %(s)s) > 0
+                    )
                 AS leaked
                 """,
                 {"s": needle},
             ).fetchone()
             return bool(found["leaked"])
 
-        if self._run(read):
-            return True
-        return needle in str(self._gpu)
+        return self._run(read)
 
 
 def _project(row: dict) -> dict:

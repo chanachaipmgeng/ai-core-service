@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
         app.state.keys = keys
         app.state.ops = store
         app.state.artifacts = build_artifact_store(settings)
-        app.state.controls = build_controls(settings, keys)
+        app.state.controls = build_controls(settings, keys, store)
         queue = build_queue(settings)
         app.state.queue = queue
         app.state.executor = build_executor(settings)

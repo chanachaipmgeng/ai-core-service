@@ -1,8 +1,10 @@
 # Management BFF (:8093) — aggregate status + /v1/core/{process}/* proxy.
 # Upstream URLs default to host.docker.internal (published ports) so the BFF
 # works even when Docker bridge hairpin/CC networking is restricted.
-# Postgres holds projects, key hashes, usage_logs, audit_logs, and in-process jobs.
-# Rate-limit counters and GPU reports stay in the BFF process. Pytest keeps memory.
+# Postgres holds projects, key hashes, usage_logs, audit_logs, in-process jobs,
+# project_controls (rate window, breaker, spent tokens), gpu_reports, and media_images
+# (dataset and gallery metadata only).
+# Pytest keeps the memory ops store. CONTROLS_BACKEND=redis does not also write project_controls.
 services:
   postgres:
     image: postgres:16-alpine

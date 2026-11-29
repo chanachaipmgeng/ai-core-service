@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     ops_store_backend: str = "memory"
     ops_store_dir: str = "./data/ops"
     ops_database_url: str = ""
+    # hash (default, pytest) or gateway (HTTP call to the existing embeddings route).
+    rag_embed_backend: str = "hash"
+    rag_chunk_size: int = 480
+    rag_chunk_overlap: int = 80
+    # Empty means the adapter is not configured. Triton is never marked live.
+    triton_vision_url: str = ""
+    triton_face_url: str = ""
+    llm_serving_backend: str = ""
+    vllm_url: str = ""
+    tgi_url: str = ""
+    inference_probe_timeout_seconds: float = 2.0
 
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}

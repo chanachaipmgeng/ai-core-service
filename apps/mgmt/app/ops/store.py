@@ -22,7 +22,17 @@ from typing import Protocol, runtime_checkable
 from app.core.keys import KeyDirectory, ProjectPolicy, valid_project_id
 from app.core.settings import Settings
 
-SERVICES: tuple[str, ...] = ("gateway", "face", "vision", "registry")
+SERVICES: tuple[str, ...] = (
+    "gateway",
+    "face",
+    "vision",
+    "registry",
+    "ocr",
+    "rag",
+    "stream",
+    "guardrails",
+    "inference",
+)
 
 AUDIT_CAP = 2000
 _MEMORY = {"memory", "inmemory", "in-memory", "in-process", "inprocess", "local"}
@@ -413,13 +423,14 @@ def _clean_name(name: str, *, fallback: str) -> str:
 
 
 def _normalize_scopes(scopes: list[str]) -> list[str]:
+    allowed = ", ".join(SERVICES)
     if not isinstance(scopes, list) or not scopes:
-        raise ValueError("scopes must include at least one of gateway, face, vision, registry")
+        raise ValueError(f"scopes must include at least one of {allowed}")
     ordered: list[str] = []
     for item in scopes:
         name = str(item).strip().lower()
         if name not in SERVICES:
-            raise ValueError(f"Unknown scope {item!r}. Use gateway, face, vision, or registry")
+            raise ValueError(f"Unknown scope {item!r}. Use {allowed}")
         if name not in ordered:
             ordered.append(name)
     return ordered

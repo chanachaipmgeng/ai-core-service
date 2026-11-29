@@ -1,8 +1,8 @@
 """Executors for queued work.
 
-Train can hand off to the registry process. Video and batch OCR have no engine
-in core: the worker records status and returns. ``set_executor_override`` is the
-test seam. There is no OCR, video, Triton, or vLLM client here.
+Train can hand off to the registry process. OCR runs the text/PDF engine when
+a document is attached. RAG ingest writes the in-memory index. Video and stream
+jobs record status only. ``set_executor_override`` is the test seam.
 """
 
 from __future__ import annotations
@@ -14,10 +14,12 @@ from typing import Protocol
 from app.core.http_client import get_http_client
 from app.core.settings import Settings
 from app.jobs.models import Execution, Job
+from app.services.ocr_engine import execute_ocr_job
+from app.services.rag import execute_rag_job
+from app.services.stream import execute_stream_job
 
 _STUB_MESSAGE = {
     "video": "Tracked only. No video engine is registered in core.",
-    "ocr": "Tracked only. No OCR engine is registered in core.",
     "train": "Tracked only. Registry handoff is off (JOB_TRAIN_EXECUTOR=stub).",
 }
 _REGISTRY_TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -52,6 +54,12 @@ class DefaultExecutor:
     async def run(self, job: Job) -> Execution:
         if job.type == "train" and self._mode == "registry":
             return await self._forward_train(job)
+        if job.type == "ocr":
+            return await execute_ocr_job(job, self._settings)
+        if job.type == "rag":
+            return await execute_rag_job(job, self._settings)
+        if job.type == "stream":
+            return execute_stream_job(job)
         return Execution(
             status="succeeded",
             result={

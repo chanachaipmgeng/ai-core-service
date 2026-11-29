@@ -1,0 +1,214 @@
+"""Read text and the text layer of a digital PDF.
+
+Image bytes are accepted and labeled ``engine=none``. No pixels are read, and
+no OCR words are invented. ``pypdf`` is the PDF text-layer library.
+"""
+
+from __future__ import annotations
+
+import io
+from typing import Any
+
+from app.core.settings import Settings
+from app.jobs.models import Execution, Job
+from app.services.documents import DocumentError, has_document_source, load_document
+
+_IMAGE_PREFIX = "image/"
+_IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"BM")
+_TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".html", ".log", ".text"}
+_PAGE_CHAR_CAP = 100_000
+
+
+def extract_bytes(data: bytes, media_type: str | None, filename: str | None) -> dict[str, Any]:
+    if _is_image(data, media_type, filename):
+        return _none("Image bytes were accepted. No image OCR model is configured, so no text was read.")
+    if _is_pdf(data, media_type, filename):
+        return _extract_pdf(data)
+    if _is_text(data, media_type, filename):
+        return _extract_text(data)
+    return _none("Unrecognized bytes. No image OCR model is configured.")
+
+
+def document_specs(payload: dict[str, Any] | None) -> list[dict[str, Any]] | None:
+    """Return specs, or None when the payload has no document (status-only job)."""
+    body = payload or {}
+    documents = body.get("documents")
+    if documents is not None:
+        if not isinstance(documents, list) or not documents:
+            raise DocumentError("documents must be a non-empty list")
+        specs: list[dict[str, Any]] = []
+        for item in documents:
+            if not isinstance(item, dict) or not has_document_source(item):
+                raise DocumentError("Each document needs text, base64, or an http(s) url")
+            specs.append(item)
+        return specs
+    if has_document_source(body):
+        return [body]
+    return None
+
+
+async def execute_ocr_job(job: Job, settings: Settings) -> Execution:
+    try:
+        specs = document_specs(job.payload)
+    except DocumentError as exc:
+        return _failed(job, exc.message)
+    if not specs:
+        return Execution(
+            status="succeeded",
+            result={
+                "executor": "stub",
+                "engine": None,
+                "live_model": False,
+                "pixel_ocr": False,
+                "type": "ocr",
+                "project_id": job.project_id,
+                "message": "Tracked only. No document was attached, so no OCR engine ran.",
+            },
+        )
+    documents: list[dict[str, Any]] = []
+    engines: set[str] = set()
+    for index, spec in enumerate(specs):
+        try:
+            loaded = await load_document(spec, max_bytes=settings.job_max_body_bytes)
+        except DocumentError as exc:
+            return _failed(job, exc.message)
+        extracted = extract_bytes(loaded.data, loaded.media_type, loaded.filename)
+        engines.add(str(extracted["engine"]))
+        documents.append(
+            {
+                "index": index,
+                "source": loaded.source,
+                "filename": loaded.filename,
+                **extracted,
+            }
+        )
+    engine: str | None = next(iter(engines)) if len(engines) == 1 else "mixed"
+    return Execution(
+        status="succeeded",
+        result={
+            "executor": "ocr",
+            "engine": engine,
+            "live_model": False,
+            "pixel_ocr": False,
+            "project_id": job.project_id,
+            "documents": documents,
+            "message": documents[0]["message"] if len(documents) == 1 else "Batch extraction finished.",
+        },
+    )
+
+
+def _failed(job: Job, message: str) -> Execution:
+    return Execution(
+        status="failed",
+        result={
+            "executor": "ocr",
+            "engine": None,
+            "live_model": False,
+            "pixel_ocr": False,
+            "project_id": job.project_id,
+        },
+        error=message,
+    )
+
+
+def _is_image(data: bytes, media_type: str | None, filename: str | None) -> bool:
+    if data.startswith(_IMAGE_MAGIC):
+        return True
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return True
+    if (media_type or "").startswith(_IMAGE_PREFIX):
+        return True
+    suffix = _suffix(filename)
+    return suffix in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
+
+
+def _is_pdf(data: bytes, media_type: str | None, filename: str | None) -> bool:
+    if data.startswith(b"%PDF"):
+        return True
+    if (media_type or "") == "application/pdf":
+        return True
+    return _suffix(filename) == ".pdf"
+
+
+def _is_text(data: bytes, media_type: str | None, filename: str | None) -> bool:
+    if (media_type or "").startswith("text/") or (media_type or "") in {"application/json", "application/csv"}:
+        return True
+    if _suffix(filename) in _TEXT_SUFFIXES:
+        return True
+    if not data or b"\x00" in data[:1024]:
+        return False
+    sample = data[:4096]
+    try:
+        text = sample.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    printable = sum(1 for char in text if char.isprintable() or char in "\n\r\t")
+    return printable / max(1, len(text)) > 0.9
+
+
+def _extract_text(data: bytes) -> dict[str, Any]:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return _none("Bytes are not UTF-8 text. No image OCR model is configured.")
+    clipped, truncated = _clip(text)
+    message = "Decoded UTF-8 text. No image OCR model ran."
+    if truncated:
+        message = "Decoded UTF-8 text (truncated). No image OCR model ran."
+    return _result("text", [{"page": 1, "text": clipped}], message)
+
+
+def _extract_pdf(data: bytes) -> dict[str, Any]:
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return _none("pypdf is not installed. The PDF text layer was not read. Image OCR is not configured.")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        pages = []
+        truncated = False
+        for index, page in enumerate(reader.pages, start=1):
+            raw = page.extract_text() or ""
+            clipped, cut = _clip(raw)
+            truncated = truncated or cut
+            pages.append({"page": index, "text": clipped})
+    except Exception as exc:
+        return _none(
+            f"PDF could not be read ({exc.__class__.__name__}). Image OCR is not configured."
+        )
+    if not any(page["text"].strip() for page in pages):
+        return _result(
+            "pypdf",
+            pages,
+            "No text layer in this PDF. Image OCR is not configured.",
+        )
+    message = "Extracted the PDF text layer with pypdf. Image OCR is not configured."
+    if truncated:
+        message = "Extracted the PDF text layer with pypdf (truncated). Image OCR is not configured."
+    return _result("pypdf", pages, message)
+
+
+def _clip(text: str) -> tuple[str, bool]:
+    if len(text) <= _PAGE_CHAR_CAP:
+        return text, False
+    return text[:_PAGE_CHAR_CAP], True
+
+
+def _suffix(filename: str | None) -> str:
+    if not filename or "." not in filename:
+        return ""
+    return "." + filename.rsplit(".", 1)[-1].lower()
+
+
+def _result(engine: str, pages: list[dict[str, Any]], message: str) -> dict[str, Any]:
+    return {
+        "engine": engine,
+        "live_model": False,
+        "pixel_ocr": False,
+        "pages": pages,
+        "message": message,
+    }
+
+
+def _none(message: str) -> dict[str, Any]:
+    return _result("none", [], message)

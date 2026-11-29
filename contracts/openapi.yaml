@@ -1,26 +1,32 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.9.1
+  version: 0.10.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
     Phase 2C/2D model-registry + train (stub|ultralytics) + object store (mock|fs|s3) +
     dataset stage + activate→vision materialize + production rollback + ops playground
     history + train worker status on :8091, Ops Console on :8092.
-    Mgmt BFF on :8093 is the door: `/v1/core/{gateway,face,vision,registry}/*` proxy,
-    `POST/GET /v1/core/jobs` (train handoff, video and batch OCR tracked by a stub),
-    per-project rate limit, token quota, and circuit breaker, plus ops projects,
+    Mgmt BFF on :8093 is the only door: `/v1/core/{gateway,face,vision,registry}/*` proxy,
+    `/v1/core/{ocr,rag,stream,guardrails,inference}/*`, and `POST/GET /v1/core/jobs`.
+    Per-project rate limit, token quota, and circuit breaker, plus ops projects,
     hashed API keys, usage, audit, and a GPU report.
     X-API-Key or Bearer resolves to project_id. Issued keys are stored as sha256 only;
     the raw key is returned once from POST /v1/mgmt/projects/{projectId}/keys.
     Ops store is memory (default, pytest), fs, or postgres. Compose starts Postgres for mgmt:
     projects, hashed keys, usage_logs, audit logs, and in-process jobs.
-    Rate-limit counters and GPU reports stay in memory. No vector DB.
-    GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. No Triton, OCR, RAG, or galleries.
+    Rate-limit counters, GPU reports, the RAG index, stream registrations, and guardrail
+    evals stay in memory. No vector DB and no GraphRAG.
+    GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report.
+    OCR reads UTF-8 text and a digital PDF text layer (pypdf). It does not read pixels.
+    RAG chunks, embeds (hash, or the gateway when configured), and reranks inside project_id.
+    Stream registers an RTSP, WebRTC, or audio URL and a status job. It does not open the stream.
+    Guardrails are rules. A failed eval can block promote for that project and model version.
+    Triton health stays unavailable until a URL is set, and live stays false. vLLM/TGI chat
+    forwards only when that endpoint is configured. There is no gallery API.
     Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
-    Triton, vLLM, OCR, RAG, stream, and guardrails engines are not part of this contract.
 servers:
   - url: http://localhost:8088
     description: Phase 1 gateway (llm / stt / tts / text embeddings)
@@ -49,6 +55,11 @@ tags:
   - name: train
   - name: ops
   - name: jobs
+  - name: ocr
+  - name: rag
+  - name: stream
+  - name: guardrails
+  - name: inference
   - name: mgmt
 paths:
   /health:
@@ -969,15 +980,17 @@ paths:
   /v1/core/jobs:
     post:
       tags: [jobs]
-      summary: Accept train, video, or batch OCR work and return job_id
+      summary: Accept train, video, OCR, RAG, or stream work and return job_id
       description: |
         Served by the management BFF (:8093). The handler enqueues and returns
         immediately. Train is handed to registry when JOB_TRAIN_EXECUTOR=registry.
-        Video and batch OCR (`type` `ocr` or `batch_ocr`) are tracked by a stub
-        executor; core has no video or OCR engine. Callers send X-API-Key or
-        Bearer. The key's project_id is stored on the job. Optional webhook_url
-        is invoked after a terminal status. Rate limit, token quota, and the
-        per-project circuit breaker apply before the job is queued.
+        OCR (`ocr` or `batch_ocr`) runs the text/PDF engine when a document is
+        attached, and records status only when it is not. RAG ingest writes the
+        in-memory index. Video and stream record status and do not open a stream.
+        Raw base64 is redacted on this response. Callers send X-API-Key or Bearer.
+        The key's project_id is stored on the job. Optional webhook_url is invoked
+        after a terminal status. Rate limit, token quota, and the per-project
+        circuit breaker apply before the job is queued.
       operationId: createCoreJob
       servers:
         - url: http://localhost:8093
@@ -1073,6 +1086,560 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MgmtError"
+  /v1/core/ocr:
+    post:
+      tags: [ocr]
+      summary: Read one document as text or a digital PDF text layer
+      description: |
+        Served by the management BFF. Accepts JSON `text`, `base64`, or `url`,
+        or multipart `file`. A url is fetched with HTTP. UTF-8 text is decoded.
+        A digital PDF text layer is extracted with pypdf. Image bytes return
+        engine=none and empty pages. pixel_ocr is always false. Requires the ocr scope.
+      operationId: readCoreOcr
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OcrDocument"
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                text:
+                  type: string
+                url:
+                  type: string
+      responses:
+        "200":
+          description: Extraction result. engine is text, pypdf, or none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OcrResult"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "403":
+          $ref: "#/components/responses/MgmtError"
+        "413":
+          $ref: "#/components/responses/MgmtError"
+        "502":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/ocr/batch:
+    post:
+      tags: [ocr]
+      summary: Queue a batch of documents and return job_id
+      description: |
+        Heavy OCR. The handler enqueues type=ocr and returns job_id. Poll
+        GET /v1/core/jobs/{job_id}. The same text/PDF engine runs in the worker.
+        Image pages stay empty.
+      operationId: createCoreOcrBatch
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              properties:
+                documents:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/OcrDocument"
+                webhook_url:
+                  type: string
+      responses:
+        "202":
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "403":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/rag/documents:
+    post:
+      tags: [rag]
+      summary: Ingest one text document into this project's memory index
+      description: |
+        Chunks the text, embeds it, and stores the vectors in the BFF process
+        under project_id. Default embedder is a token hash (engine=hash, live_model=false).
+        RAG_EMBED_BACKEND=gateway calls the gateway POST /v1/embeddings and does not
+        fall back to the hash. This is not GraphRAG and not a vector database.
+      operationId: createCoreRagDocument
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                title:
+                  type: string
+      responses:
+        "200":
+          description: Stored document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RagDocument"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "403":
+          $ref: "#/components/responses/MgmtError"
+        "502":
+          $ref: "#/components/responses/MgmtError"
+    get:
+      tags: [rag]
+      summary: List documents in the caller's project index
+      operationId: listCoreRagDocuments
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Documents for this project_id only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [project_id, index, documents]
+                properties:
+                  project_id:
+                    type: string
+                  index:
+                    type: string
+                    enum: [memory]
+                  documents:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RagDocument"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/rag/documents/{document_id}:
+    delete:
+      tags: [rag]
+      summary: Delete one document in the caller's project
+      operationId: deleteCoreRagDocument
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+        "404":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/rag/query:
+    post:
+      tags: [rag]
+      summary: Embed a query and rerank this project's chunks
+      description: |
+        Matches are filtered to the caller's project_id. reranker is cosine_lexical
+        and reranker_model is null. It is not a cross-encoder.
+      operationId: queryCoreRag
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                top_k:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+      responses:
+        "200":
+          description: Ranked chunks for this project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RagQueryResult"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "502":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/rag/ingest:
+    post:
+      tags: [rag]
+      summary: Queue a batch ingest and return job_id
+      description: |
+        Requires the rag scope, including when submitted as POST /v1/core/jobs type=rag.
+        The worker writes the same in-memory index.
+      operationId: createCoreRagIngest
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              properties:
+                documents:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [text]
+                    properties:
+                      text:
+                        type: string
+                      title:
+                        type: string
+                webhook_url:
+                  type: string
+      responses:
+        "202":
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "403":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/stream/sources:
+    post:
+      tags: [stream]
+      summary: Register an RTSP, WebRTC, or audio source
+      description: |
+        Stores the URL under project_id. ingest is false. The process does not
+        open the stream, connect WebRTC, or send audio to STT.
+      operationId: createCoreStreamSource
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StreamSourceCreate"
+      responses:
+        "200":
+          description: Registered source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamSource"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+    get:
+      tags: [stream]
+      summary: List sources for the caller's project
+      operationId: listCoreStreamSources
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Sources. Another project's rows are absent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [project_id, ingest, sources]
+                properties:
+                  project_id:
+                    type: string
+                  ingest:
+                    type: boolean
+                    enum: [false]
+                  sources:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StreamSource"
+  /v1/core/stream/sources/{source_id}:
+    get:
+      tags: [stream]
+      summary: Read one source in the caller's project
+      operationId: getCoreStreamSource
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: source_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamSource"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/stream/sources/{source_id}/jobs:
+    post:
+      tags: [stream]
+      summary: Queue a status job for a registered source
+      description: |
+        Returns job_id. The result has executor=stub, engine=null, and ingest=false.
+      operationId: createCoreStreamJob
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: source_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhook_url:
+                  type: string
+      responses:
+        "202":
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/guardrails/check:
+    post:
+      tags: [guardrails]
+      summary: Check text for PII and prompt injection
+      description: |
+        Rule engine (email, phone, Luhn card, Thai national id checksum, injection
+        phrases). engine=rules and model_invoked=false. Findings are spans, not a copy
+        of the secret. action is allow or block.
+      operationId: checkCoreGuardrails
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+      responses:
+        "200":
+          description: Rule result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardrailCheck"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/guardrails/eval:
+    post:
+      tags: [guardrails]
+      summary: Run a pre-promote eval and store it for this project and model version
+      description: |
+        Cases are checked by the same rules. The model is not invoked. When passed
+        is false and block_promote is true (the default), a later
+        POST /v1/core/registry/.../activate or .../deploy for that version returns
+        409 promote_blocked. Another project's eval does not block this one.
+        Omitted cases run the built-in rule suite.
+      operationId: createCoreGuardrailEval
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuardrailEvalCreate"
+      responses:
+        "200":
+          description: Stored eval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardrailEval"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+    get:
+      tags: [guardrails]
+      summary: Read the eval stored for this project, model, and version
+      operationId: getCoreGuardrailEval
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: model_key
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: version
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Stored eval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardrailEval"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/inference/health:
+    get:
+      tags: [inference]
+      summary: Triton and vLLM/TGI adapter health
+      description: |
+        Unconfigured adapters are available=false and are not probed.
+        A configured Triton URL is probed. live and serving stay false, and
+        engine stays stub. Triton infer is not offered.
+        vLLM or TGI is available only when LLM_SERVING_BACKEND and the matching
+        URL are set and the probe answers.
+      operationId: getCoreInferenceHealth
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Adapter health. Triton live is false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InferenceHealth"
+  /v1/core/inference/triton/{target}:
+    post:
+      tags: [inference]
+      summary: Refuse Triton inference
+      description: |
+        Always 503 triton_not_live, including when the health probe succeeded.
+        Vision and face keep their in-process engines.
+      operationId: postCoreTritonInfer
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: target
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [vision, face]
+      responses:
+        "503":
+          description: Triton is not live
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/inference/llm/chat:
+    post:
+      tags: [inference]
+      summary: Forward chat to vLLM or TGI when configured
+      description: |
+        503 llm_unavailable when no endpoint is configured. No local completion
+        is invented. A configured endpoint is a real POST to /v1/chat/completions.
+      operationId: postCoreLlmChat
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Upstream chat response
+        "502":
+          $ref: "#/components/responses/MgmtError"
+        "503":
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/projects:
     get:
       tags: [mgmt]
@@ -1513,7 +2080,7 @@ components:
       properties:
         type:
           type: string
-          description: train, video, ocr, or batch_ocr (stored as ocr)
+          description: train, video, ocr, batch_ocr, stream, rag, or rag_ingest
         payload:
           type: object
           additionalProperties: true
@@ -1538,7 +2105,7 @@ components:
           type: string
         type:
           type: string
-          enum: [train, video, ocr]
+          enum: [train, video, ocr, stream, rag]
         status:
           type: string
           enum: [queued, running, succeeded, failed, cancelled]
@@ -1553,8 +2120,9 @@ components:
           nullable: true
           additionalProperties: true
           description: |
-            Stub results set executor=stub and engine=null. Registry handoff sets
-            executor=registry plus upstream_job_id. This is not an OCR or video engine.
+            executor=stub and engine=null means status only (video, stream, or OCR
+            with no document). executor=ocr is text or pypdf, and pixel_ocr is false.
+            executor=rag is the in-memory index. executor=registry is the train handoff.
         error:
           type: string
           nullable: true
@@ -1564,6 +2132,327 @@ components:
         updated_at:
           type: string
           format: date-time
+    OcrDocument:
+      type: object
+      properties:
+        text:
+          type: string
+        base64:
+          type: string
+        url:
+          type: string
+        filename:
+          type: string
+        media_type:
+          type: string
+    OcrPage:
+      type: object
+      required: [page, text]
+      properties:
+        page:
+          type: integer
+        text:
+          type: string
+    OcrResult:
+      type: object
+      required: [project_id, engine, live_model, pixel_ocr, pages, message]
+      properties:
+        project_id:
+          type: string
+        source:
+          type: string
+          enum: [text, base64, url]
+        filename:
+          type: string
+          nullable: true
+        engine:
+          type: string
+          enum: [text, pypdf, none]
+        live_model:
+          type: boolean
+          enum: [false]
+        pixel_ocr:
+          type: boolean
+          enum: [false]
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/OcrPage"
+        message:
+          type: string
+    RagEmbed:
+      type: object
+      required: [engine, live_model]
+      properties:
+        engine:
+          type: string
+          enum: [hash, gateway]
+        model:
+          type: string
+          nullable: true
+        provider:
+          type: string
+          nullable: true
+        dims:
+          type: integer
+        live_model:
+          type: boolean
+    RagDocument:
+      type: object
+      required: [document_id, project_id, index]
+      properties:
+        document_id:
+          type: string
+        project_id:
+          type: string
+        title:
+          type: string
+        chunks:
+          type: integer
+        truncated:
+          type: boolean
+        index:
+          type: string
+          enum: [memory]
+        embed:
+          $ref: "#/components/schemas/RagEmbed"
+        engine:
+          type: string
+        created_at:
+          type: string
+    RagQueryResult:
+      type: object
+      required: [project_id, index, embed, reranker, matches]
+      properties:
+        project_id:
+          type: string
+        index:
+          type: string
+          enum: [memory]
+        embed:
+          $ref: "#/components/schemas/RagEmbed"
+        reranker:
+          type: string
+          enum: [cosine_lexical]
+        reranker_model:
+          nullable: true
+        matches:
+          type: array
+          items:
+            type: object
+            required: [document_id, project_id, text, score]
+            properties:
+              document_id:
+                type: string
+              chunk_id:
+                type: string
+              title:
+                type: string
+              text:
+                type: string
+              score:
+                type: number
+              project_id:
+                type: string
+        warning:
+          type: string
+    StreamSourceCreate:
+      type: object
+      required: [name, kind, url]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [rtsp, webrtc, audio]
+        url:
+          type: string
+    StreamSource:
+      type: object
+      required: [source_id, project_id, kind, url, status, ingest, live]
+      properties:
+        source_id:
+          type: string
+        project_id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [rtsp, webrtc, audio]
+        url:
+          type: string
+        status:
+          type: string
+          enum: [registered]
+        ingest:
+          type: boolean
+          enum: [false]
+        engine:
+          nullable: true
+        live:
+          type: boolean
+          enum: [false]
+        created_at:
+          type: string
+        message:
+          type: string
+    GuardrailCheck:
+      type: object
+      required: [project_id, engine, live_model, model_invoked, allowed, action, pii, injection]
+      properties:
+        project_id:
+          type: string
+        engine:
+          type: string
+          enum: [rules]
+        live_model:
+          type: boolean
+          enum: [false]
+        model_invoked:
+          type: boolean
+          enum: [false]
+        allowed:
+          type: boolean
+        action:
+          type: string
+          enum: [allow, block]
+        pii:
+          type: array
+          items:
+            type: object
+            required: [type, start, end]
+            properties:
+              type:
+                type: string
+              start:
+                type: integer
+              end:
+                type: integer
+        injection:
+          type: array
+          items:
+            type: object
+            required: [rule, start, end]
+    GuardrailEvalCreate:
+      type: object
+      required: [model_key, version]
+      properties:
+        model_key:
+          type: string
+        version:
+          type: string
+        block_promote:
+          type: boolean
+          default: true
+        cases:
+          type: array
+          items:
+            type: object
+            required: [text, expect]
+            properties:
+              name:
+                type: string
+              text:
+                type: string
+              expect:
+                type: string
+                enum: [allow, block]
+    GuardrailEval:
+      type: object
+      required: [project_id, model_key, version, passed, block_promote, engine, model_invoked, cases]
+      properties:
+        project_id:
+          type: string
+        model_key:
+          type: string
+        version:
+          type: string
+        passed:
+          type: boolean
+        block_promote:
+          type: boolean
+        engine:
+          type: string
+          enum: [rules]
+        live_model:
+          type: boolean
+          enum: [false]
+        model_invoked:
+          type: boolean
+          enum: [false]
+        evaluated_at:
+          type: string
+        cases:
+          type: array
+          items:
+            type: object
+    InferenceHealth:
+      type: object
+      required: [triton, llm]
+      properties:
+        triton:
+          type: object
+          required: [live, serving, engine]
+          properties:
+            live:
+              type: boolean
+              enum: [false]
+            serving:
+              type: boolean
+              enum: [false]
+            engine:
+              type: string
+              enum: [stub]
+            message:
+              type: string
+            vision:
+              $ref: "#/components/schemas/TritonTargetHealth"
+            face:
+              $ref: "#/components/schemas/TritonTargetHealth"
+        llm:
+          type: object
+          required: [configured, available, engine]
+          properties:
+            backend:
+              type: string
+              nullable: true
+              enum: [vllm, tgi, null]
+            configured:
+              type: boolean
+            available:
+              type: boolean
+            reachable:
+              type: boolean
+            engine:
+              type: string
+            live_model:
+              type: boolean
+            message:
+              type: string
+    TritonTargetHealth:
+      type: object
+      required: [configured, available, reachable, live, serving, engine]
+      properties:
+        target:
+          type: string
+        configured:
+          type: boolean
+        available:
+          type: boolean
+        reachable:
+          type: boolean
+        live:
+          type: boolean
+          enum: [false]
+        serving:
+          type: boolean
+          enum: [false]
+        engine:
+          type: string
+          enum: [stub]
+        message:
+          type: string
     FaceHealthOut:
       type: object
       required: [status, service]

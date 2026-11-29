@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import time
@@ -121,11 +122,15 @@ def _poll(client: TestClient, job_id: str, headers: dict[str, str]) -> dict:
 
 @pytest.mark.parametrize("kind", ["train", "video", "ocr", "batch_ocr"])
 def test_create_and_poll_job(monkeypatch: pytest.MonkeyPatch, kind: str):
+    encoded = base64.b64encode(b"hello ocr").decode("ascii")
+    payload: dict = {"url": "https://example.test/a"}
+    if kind in {"ocr", "batch_ocr"}:
+        payload = {"base64": encoded, "media_type": "text/plain", "filename": "note.txt"}
     with mgmt_client(monkeypatch) as client:
         created = client.post(
             "/v1/core/jobs",
             headers=ALPHA,
-            json={"type": kind, "payload": {"url": "https://example.test/a"}},
+            json={"type": kind, "payload": payload},
         )
         assert created.status_code == 202, created.text
         body = created.json()
@@ -136,10 +141,19 @@ def test_create_and_poll_job(monkeypatch: pytest.MonkeyPatch, kind: str):
     expected = "ocr" if kind == "batch_ocr" else kind
     assert finished["type"] == expected
     assert finished["status"] == "succeeded"
-    assert finished["result"]["executor"] == "stub"
-    assert finished["result"]["engine"] is None
     assert finished["result"]["project_id"] == "alpha"
-    assert "tracked only" in finished["result"]["message"].lower()
+    if kind in {"ocr", "batch_ocr"}:
+        assert finished["result"]["executor"] == "ocr"
+        assert finished["result"]["engine"] == "text"
+        assert finished["result"]["live_model"] is False
+        assert finished["result"]["pixel_ocr"] is False
+        assert "hello ocr" in finished["result"]["documents"][0]["pages"][0]["text"]
+        assert finished["payload"]["base64"] == {"redacted": True, "chars": len(encoded)}
+        assert encoded not in created.text
+    else:
+        assert finished["result"]["executor"] == "stub"
+        assert finished["result"]["engine"] is None
+        assert "tracked only" in finished["result"]["message"].lower()
 
 
 def test_handler_returns_before_executor_finishes(monkeypatch: pytest.MonkeyPatch):
@@ -333,8 +347,8 @@ def test_invalid_type_and_webhook_rejected(monkeypatch: pytest.MonkeyPatch):
         assert bad_cost.status_code == 400
 
 
-def test_multipart_ocr_is_tracked_not_executed(monkeypatch: pytest.MonkeyPatch):
-    blob = b"page-bytes"
+def test_multipart_image_ocr_does_not_invent_text(monkeypatch: pytest.MonkeyPatch):
+    blob = b"\x89PNG\r\n\x1a\npage-bytes"
     with mgmt_client(monkeypatch) as client:
         created = client.post(
             "/v1/core/jobs",
@@ -344,11 +358,15 @@ def test_multipart_ocr_is_tracked_not_executed(monkeypatch: pytest.MonkeyPatch):
         )
         assert created.status_code == 202, created.text
         finished = _poll(client, created.json()["job_id"], ALPHA)
-    assert finished["result"]["executor"] == "stub"
-    assert finished["result"]["engine"] is None
+    assert finished["result"]["executor"] == "ocr"
+    assert finished["result"]["engine"] == "none"
+    assert finished["result"]["pixel_ocr"] is False
+    assert finished["result"]["documents"][0]["pages"] == []
+    assert "image ocr" in finished["result"]["message"].lower()
     assert finished["payload"]["url"] == "https://example.test/page.png"
     assert finished["payload"]["file"]["sha256"] == hashlib.sha256(blob).hexdigest()
     assert finished["payload"]["file"]["filename"] == "page.png"
+    assert base64.b64encode(blob).decode("ascii") not in created.text
 
 
 def test_train_handoff_uses_registry_and_refresh(monkeypatch: pytest.MonkeyPatch):

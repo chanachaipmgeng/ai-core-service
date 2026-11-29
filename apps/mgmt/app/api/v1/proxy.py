@@ -7,8 +7,11 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Request, Response, status
 
+from app.core.errors import error_body
+from app.core.guard import request_id_for
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.guardrails import promote_block_message
 
 router = APIRouter(tags=["proxy"])
 
@@ -42,6 +45,13 @@ async def proxy_core(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error": {"code": "unknown_process", "message": f"Unknown process '{process}'"}},
+        )
+
+    blocked = await promote_block_message(process, path, request)
+    if blocked:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=error_body("promote_blocked", blocked, 409, request_id_for(request)),
         )
 
     base = urls[process]

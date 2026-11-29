@@ -1,0 +1,30 @@
+# ADR-013 — OCR, RAG, stream status, guardrails, and inference adapters
+
+## Status
+
+Accepted (2026-11-29)
+
+## Context
+
+The Mgmt BFF already accepts jobs, binds `X-API-Key` or Bearer to `project_id`, and stores ops rows. Callers still had no document, retrieval, stream, or guardrail surface, and no honest place to ask whether Triton or vLLM is configured. ADR-008 keeps Triton as a stub. ADR-012 already persists projects, key hashes, usage, audit, and in-process jobs in Postgres. This slice does not add another database, a vector extension, a gallery, or a new public port.
+
+## Decision
+
+All five surfaces are routes on the existing BFF (`:8093`), behind `/v1/core/*` and the same project key.
+
+- **OCR.** `POST /v1/core/ocr` accepts text, base64, or multipart, and fetches an `http(s)` URL. UTF-8 text is decoded. A digital PDF text layer is read with `pypdf`. Image bytes return `engine=none`, empty pages, and `pixel_ocr=false`. `POST /v1/core/ocr/batch` returns `job_id`. An OCR job with no document stays status-only.
+- **RAG.** Chunk, embed, and cosine-plus-lexical rerank in process memory, filtered by `project_id`. The default embedder is the same token hash the gateway uses offline (`engine=hash`, `live_model=false`). `RAG_EMBED_BACKEND=gateway` is a real `POST` to the gateway embeddings route and does not fall back. `POST /v1/core/rag/ingest` returns `job_id` and requires the `rag` scope. This is not GraphRAG and not Neo4j.
+- **Stream.** `POST /v1/core/stream/sources` registers `rtsp`, `webrtc`, or `audio`. A follow-up job records status with `ingest=false` and `engine=null`. The process does not open the URL.
+- **Guardrails.** PII and prompt-injection checks are rules (`engine=rules`, `model_invoked=false`). `POST /v1/core/guardrails/eval` stores a pass or fail for `(project_id, model_key, version)`. A failed eval with `block_promote` makes the BFF return 409 on that project's registry activate or deploy and does not forward it. Another project is unaffected. No eval means promote still proxies.
+- **Inference adapters.** `GET /v1/core/inference/health` reports Triton and vLLM/TGI. An empty URL is not probed and stays `available=false`. A configured Triton URL may be probed, and `live` stays false. `POST /v1/core/inference/triton/{vision|face}` is always 503. vLLM or TGI chat is a real forward only when `LLM_SERVING_BACKEND` and the matching URL are set. Face and vision detect stay on their in-process engines.
+
+Issued-key scopes gain `ocr`, `rag`, `stream`, `guardrails`, and `inference`. Environment keys keep every scope. Video jobs and OCR jobs on `POST /v1/core/jobs` stay unscoped, matching ADR-010. RAG jobs require `rag`.
+
+The RAG index, stream registry, and eval store are in-process. They are not new Postgres tables.
+
+## Consequences
+
+- CI stays on the hash embedder, empty inference URLs, and `OPS_STORE_BACKEND=memory`. `pypdf` is a pure-Python dependency. CUDA, a vector database, and a Triton server are not required.
+- Image OCR, live CCTV ingest, GraphRAG, and GPU serving are still absent. The responses say so.
+- A memory-backend restart drops the RAG index, stream sources, and eval results. That is the same limit as the memory ops store.
+- OpenAPI is v0.10.0 and documents these routes as they behave, including `live: false` for Triton.

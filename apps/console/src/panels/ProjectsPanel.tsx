@@ -10,12 +10,14 @@ import {
 } from "../services/ops";
 import { useSettings } from "../state/SettingsContext";
 
-const EMPTY_SCOPES = (): Record<ServiceScope, boolean> => ({
-  gateway: true,
-  face: true,
-  vision: true,
-  registry: true,
-});
+const EMPTY_SCOPES = (): Record<ServiceScope, boolean> =>
+  SERVICE_SCOPES.reduce(
+    (acc, scope) => {
+      acc[scope] = true;
+      return acc;
+    },
+    {} as Record<ServiceScope, boolean>,
+  );
 
 export function ProjectsPanel() {
   const { settings } = useSettings();
@@ -283,7 +285,8 @@ export function ProjectsPanel() {
         <h2>Keys {current ? `· ${current.projectId}` : ""}</h2>
         <p className="hint">
           Scopes are the services this key may call through <code>/v1/core/*</code>. Train jobs need{" "}
-          <code>registry</code>. The server stores sha256 only.
+          <code>registry</code>. RAG ingest needs <code>rag</code>. OCR, stream, guardrails, and inference
+          routes need their own scopes. The server stores sha256 only.
         </p>
         {current?.source === "store" ? (
           <>

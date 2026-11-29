@@ -23,6 +23,7 @@ When `OPS_STORE_BACKEND=postgres`:
 - Spent-token counter (`tokens_used`)
 - Circuit breaker
 - GPU reports. Postgres does not store them (`fs` still writes them into `ops.json`). `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`.
+- RAG chunk embeddings, stream source registrations, and guardrail eval results. They stay in the BFF process and are filtered by `project_id`. Do not add a vector extension or another table set for them.
 
 The first three stay on `CONTROLS_BACKEND` (memory by default; Redis is that same swap, not a second limiter). Do not rebuild the spent-token counter from `usage_logs` unless asked. A memory-backend restart admits requests again until that counter reaches the quota. Usage totals still include the earlier calls. Do not store raw API keys.
 

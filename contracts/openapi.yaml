@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.9.1
+  version: 0.10.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -11,14 +11,16 @@ info:
     Mgmt BFF on :8093 is the door: `/v1/core/{gateway,face,vision,registry}/*` proxy,
     `POST/GET /v1/core/jobs` (train handoff, video and batch OCR tracked by a stub),
     per-project rate limit, token quota, and circuit breaker, plus ops projects,
-    hashed API keys, usage, audit, and a GPU report.
+    hashed API keys, usage, audit, a GPU report, and project-scoped dataset and gallery images.
     X-API-Key or Bearer resolves to project_id. Issued keys are stored as sha256 only;
     the raw key is returned once from POST /v1/mgmt/projects/{projectId}/keys.
     Ops store is memory (default, pytest), fs, or postgres. Compose starts Postgres for mgmt:
-    projects, hashed keys, usage_logs, audit logs, and in-process jobs.
+    projects, hashed keys, usage_logs, audit logs, in-process jobs, and image metadata.
+    Image bytes use the registry artifact path (REGISTRY_BACKEND mock|fs|s3, blobs/{sha256}).
     Rate-limit counters and GPU reports stay in memory. No vector DB.
-    GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. No Triton, OCR, RAG, or galleries.
-    Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
+    GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report.
+    Ops /v1/mgmt/media is not the product gallery, enroll, or attendance source of truth.
+    No Triton, OCR, or RAG. Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
     Triton, vLLM, OCR, RAG, stream, and guardrails engines are not part of this contract.
 servers:
@@ -1327,6 +1329,192 @@ paths:
           $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/mgmt/media:
+    get:
+      tags: [mgmt]
+      summary: List training images or face-gallery images for one project
+      description: |
+        Service X-API-Key. `kind` is `dataset` (training images) or `gallery` (ops face images).
+        Rows are isolated by `project_id`. Bytes are not in this response.
+        This list is not the product face gallery, enroll database, or attendance source of truth.
+        The Face lab gallery stays in the browser.
+      operationId: listOpsMedia
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: project_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [dataset, gallery]
+      responses:
+        "200":
+          description: Images for the project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsMediaList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [mgmt]
+      summary: Upload one training image or face-gallery image
+      description: |
+        Multipart file plus `projectId` and `kind`. Bytes are written to the registry
+        artifact path (`blobs/{sha256}`). The ops store keeps metadata only.
+        Removing a row does not delete the blob.
+      operationId: uploadOpsMedia
+      servers:
+        - url: http://localhost:8093
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [projectId, kind, file]
+              properties:
+                projectId:
+                  type: string
+                kind:
+                  type: string
+                  enum: [dataset, gallery]
+                label:
+                  type: string
+                  description: Optional class name or person label. Not an enroll identity.
+                file:
+                  type: string
+                  format: binary
+                  description: jpeg, png, webp, or gif
+      responses:
+        "201":
+          description: Stored image metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsMediaImage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/mgmt/media/{imageId}:
+    get:
+      tags: [mgmt]
+      summary: One image's metadata for a project
+      operationId: getOpsMedia
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Image metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsMediaImage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Missing image, or the image belongs to another project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      tags: [mgmt]
+      summary: Remove image metadata. The artifact blob is kept.
+      operationId: deleteOpsMedia
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Metadata removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsMediaDeleted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/mgmt/media/{imageId}/content:
+    get:
+      tags: [mgmt]
+      summary: Image bytes from the registry artifact path
+      description: |
+        Requires `project_id`. A project cannot read another project's bytes.
+        Returns 404 when the metadata row exists but the blob is gone (for example a mock store after restart).
+      operationId: getOpsMediaContent
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Image bytes
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -2528,3 +2716,62 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OpsGpuWorker"
+    OpsMediaImage:
+      type: object
+      required: [imageId, projectId, kind, label, filename, contentType, sha256, storageUri, bytes, createdAt]
+      properties:
+        imageId:
+          type: string
+        projectId:
+          type: string
+        kind:
+          type: string
+          enum: [dataset, gallery]
+        label:
+          type: string
+        filename:
+          type: string
+        contentType:
+          type: string
+        sha256:
+          type: string
+        storageUri:
+          type: string
+          description: mock://blobs/{sha256}, file://…/blobs/{sha256}, or s3://bucket/blobs/{sha256}
+        bytes:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    OpsMediaList:
+      type: object
+      required: [items, projectId, artifactBackend, note]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpsMediaImage"
+        projectId:
+          type: string
+        kind:
+          type: ["string", "null"]
+          enum: [dataset, gallery, null]
+        artifactBackend:
+          type: string
+          enum: [mock, fs, s3]
+        note:
+          type: string
+          description: States that this list is not the product gallery source of truth
+    OpsMediaDeleted:
+      type: object
+      required: [imageId, projectId, deleted, bytesKept]
+      properties:
+        imageId:
+          type: string
+        projectId:
+          type: string
+        deleted:
+          type: boolean
+        bytesKept:
+          type: boolean
+          description: True. The content-addressed blob is not deleted.

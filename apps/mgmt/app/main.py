@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import health, jobs, mgmt, ops, proxy
+from app.api.v1 import health, jobs, media, mgmt, ops, proxy
 from app.core.controls import build_controls
 from app.core.guard import (
     TokenCostError,
@@ -27,6 +27,7 @@ from app.jobs.executor import build_executor
 from app.jobs.queue import build_queue
 from app.jobs.worker import run_worker
 from app.ops.identity import required_scope, resolve_caller, submitted_job_type
+from app.ops.artifacts import build_artifact_store
 from app.ops.preview import clip_bytes, error_text, input_preview, materialize
 from app.ops.store import OpsStoreSurface, build_ops_store
 
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI):
         store.apply_policies(keys)
         app.state.keys = keys
         app.state.ops = store
+        app.state.artifacts = build_artifact_store(settings)
         app.state.controls = build_controls(settings, keys)
         queue = build_queue(settings)
         app.state.queue = queue
@@ -71,8 +73,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AI Core Management",
-    version="0.9.1",
-    description="Ops Console BFF: status, reverse proxy, async jobs, per-project limits, projects and audit",
+    version="0.10.0",
+    description=(
+        "Ops Console BFF: status, reverse proxy, async jobs, per-project limits, "
+        "projects, audit, and project-scoped dataset and gallery images"
+    ),
     lifespan=lifespan,
 )
 
@@ -191,6 +196,7 @@ def _audit(request: Request, store: OpsStoreSurface, response, started: float, *
 app.include_router(health.router)
 app.include_router(mgmt.router)
 app.include_router(ops.router)
+app.include_router(media.router)
 app.include_router(jobs.router)
 app.include_router(proxy.router)
 

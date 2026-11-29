@@ -48,8 +48,18 @@ services:
       FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
       VISION_URL: ${VISION_URL:-http://host.docker.internal:8090}
       REGISTRY_URL: ${REGISTRY_URL:-http://host.docker.internal:8091}
+      # Same artifact path as the registry process. Image bytes, not a second bucket.
+      REGISTRY_BACKEND: ${REGISTRY_BACKEND:-mock}
+      REGISTRY_DATA_DIR: ${REGISTRY_DATA_DIR:-/data/registry}
+      REGISTRY_S3_ENDPOINT: ${REGISTRY_S3_ENDPOINT:-}
+      REGISTRY_S3_BUCKET: ${REGISTRY_S3_BUCKET:-ai-core-registry}
+      REGISTRY_S3_ACCESS_KEY: ${REGISTRY_S3_ACCESS_KEY:-}
+      REGISTRY_S3_SECRET_KEY: ${REGISTRY_S3_SECRET_KEY:-}
+      REGISTRY_S3_REGION: ${REGISTRY_S3_REGION:-us-east-1}
       HOST: 0.0.0.0
       PORT: 8093
+    volumes:
+      - registry_data:/data/registry
     depends_on:
       postgres:
         condition: service_healthy
@@ -69,3 +79,4 @@ services:
 
 volumes:
   mgmt_postgres:
+  registry_data:

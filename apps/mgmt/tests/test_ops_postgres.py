@@ -143,6 +143,15 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
         )
         assert reported.status_code == 200
         assert client.get("/v1/mgmt/gpu", headers=SERVICE).json()["available"] is True
+        uploaded = client.post(
+            "/v1/mgmt/media",
+            headers=SERVICE,
+            data={"projectId": "acme", "kind": "gallery", "label": "Ada"},
+            files={"file": ("face.png", b"\x89PNG\r\n\x1a\nface", "image/png")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        image_id = uploaded.json()["imageId"]
+        assert uploaded.json()["storageUri"].startswith("mock://blobs/")
 
     with psycopg.connect(postgres_url, connect_timeout=3) as conn:
         tables = {
@@ -154,7 +163,7 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
                 """
             ).fetchall()
         }
-        assert tables == {"projects", "api_keys", "usage_logs", "audit_logs", "jobs"}
+        assert tables == {"projects", "api_keys", "usage_logs", "audit_logs", "jobs", "media_images"}
         columns = {
             table: {row[0] for row in conn.execute(
                 """
@@ -169,6 +178,24 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
         assert {"project_id", "key_hash", "scopes", "rate_limit", "expires_at"} <= columns["api_keys"]
         assert "project_id" in columns["usage_logs"]
         assert {"job_id", "project_id", "status", "payload"} <= columns["jobs"]
+        media_types = {
+            row[0]
+            for row in conn.execute(
+                """
+                SELECT data_type FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = 'media_images'
+                """
+            ).fetchall()
+        }
+        assert "bytea" not in media_types
+        stored_image = conn.execute(
+            "SELECT project_id, kind, label, storage_uri FROM media_images WHERE image_id = %s",
+            (image_id,),
+        ).fetchone()
+        assert stored_image[0] == "acme"
+        assert stored_image[1] == "gallery"
+        assert stored_image[2] == "Ada"
+        assert stored_image[3].startswith("mock://blobs/")
         project = conn.execute("SELECT status, quota_config FROM projects WHERE id = 'acme'").fetchone()
         assert project[0] == "active"
         assert project[1]["tokenQuota"] == 50
@@ -189,6 +216,13 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
         assert again.json()["job_id"] == job_id
         assert again.json()["status"] == "succeeded"
         assert client.get("/v1/mgmt/gpu", headers=SERVICE).json()["available"] is False
+        kept_media = client.get(
+            "/v1/mgmt/media",
+            headers=SERVICE,
+            params={"project_id": "acme", "kind": "gallery"},
+        )
+        assert kept_media.status_code == 200, kept_media.text
+        assert [item["imageId"] for item in kept_media.json()["items"]] == [image_id]
         kept = client.get("/v1/mgmt/usage", headers=SERVICE, params={"project_id": "acme"})
         assert kept.json()["items"][0]["requests"] >= 1
         blocked = client.post(

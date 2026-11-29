@@ -12,8 +12,8 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/vision` | FastAPI process (YOLO detect / batch / models) on **:8090** |
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
-| `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, per-project limits, projects/keys/usage/audit) |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.9.1) |
+| `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, per-project limits, projects/keys/usage/audit, dataset/gallery images) |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.10.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
 | `deploy/` | Dockerfiles + compose |
@@ -24,7 +24,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   or tenant RBAC here
 - YOLO / object detect belongs only in `apps/vision` — never in gateway or face images
 - Gateway, face, vision, and registry auth is service `X-API-Key` only. The BFF accepts that key or `Authorization: Bearer` and binds it to `project_id` (hashes only; an issued raw key is returned once). `X-Tenant-Id` is log-only, not RBAC
-- Ops store: `OPS_STORE_BACKEND=memory|fs|postgres` (projects, key hashes, usage_logs, audit logs; in-process jobs when postgres). memory is the pytest default. Compose runs Postgres for mgmt. Rate-limit counters and GPU reports stay in memory. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
+- Ops store: `OPS_STORE_BACKEND=memory|fs|postgres` (projects, key hashes, usage_logs, audit logs, dataset/gallery image metadata; in-process jobs when postgres). memory is the pytest default. Compose runs Postgres for mgmt. Image bytes use `REGISTRY_BACKEND` `blobs/{sha256}`, not the ops document. Rate-limit counters and GPU reports stay in memory. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
 - Registry: `REGISTRY_BACKEND=mock|fs|s3`; train: `TRAIN_BACKEND=stub|ultralytics`
 - CI uses mock/stub — no CUDA, boto3, or ultralytics required for pytest
 - Face prod GPU: `deploy/Dockerfile.face.gpu` + `docker-compose.face.gpu.yml` (see `docs/ops/face-gpu.md`);
@@ -39,7 +39,9 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   production artifact and reloads vision; `POST /v1/datasets/stage`; console
   Promote & smoke and Rollback. Ops playground history is `POST /v1/ops/history`
   (comparison log, not a tenant CMS). Train lab reads `/v1/train/workers`
-  (GPU fields stay empty until a worker reports). No GraphRAG/galleries
+  (GPU fields stay empty until a worker reports). Ops dataset and face-gallery
+  images are project-scoped artifacts (`/v1/mgmt/media`), not GraphRAG and not
+  the product gallery source of truth. The Face lab list stays in the browser.
 - Triton in core remains stub-only (ADR-008)
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo

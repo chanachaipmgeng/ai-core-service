@@ -9,11 +9,11 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/vision` | **8090** | `vision-inference` — YOLO detect / batch / models |
 | `apps/registry` | **8091** | `model-registry` + train (`stub` \| `ultralytics`) + store (`mock` \| `fs` \| `s3`) |
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
-| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/{process}` proxy, async jobs, per-project limits |
+| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/{process}` proxy, async jobs, per-project limits, projects, usage, audit |
 
-OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.8.0).
+OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.9.0).
 
-- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**)
+- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**)
 
 **Product locals stay:** IVAP / Sentinel / Portfolio keep their engines; cutover is opt-in via `AI_CORE_*_URL` flags.
 
@@ -28,7 +28,8 @@ npm install
 npm run dev          # http://localhost:8092
 ```
 
-Panels: Overview · Gateway · Face · Vision · Registry/Train · Settings.  
+Panels: Overview · Projects · Face · Vision · Voice / LLM · Playground · Train · Registry · Usage / GPU · Audit · Settings.  
+Face, Vision, and Voice / LLM labs copy cURL, Python, and JS from the form, aimed at `/v1/core/*`.  
 Extend a future process via `apps/console/src/services/catalog.ts` + panel route + mgmt proxy map.
 
 ## Management BFF
@@ -44,7 +45,11 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 - `GET /v1/mgmt/catalog` — `AI_CORE_*_URL` hints  
 - `/v1/core/{gateway|face|vision|registry}/…` — reverse proxy  
 - `POST /v1/core/jobs` → `job_id`, poll `GET /v1/core/jobs/{job_id}` (train handoff; video and batch OCR are stubs)  
-- `/v1/core/*` — `X-API-Key` or Bearer bound to `project_id`, plus rate limit, token quota, and a per-project circuit breaker
+- `/v1/core/*` — `X-API-Key` or Bearer bound to `project_id`, plus rate limit, token quota, and a per-project circuit breaker  
+- `POST /v1/mgmt/projects` and `POST /v1/mgmt/projects/{id}/keys` — service key. The raw key is returned once; the store keeps sha256. Scopes are gateway, face, vision, registry  
+- `GET /v1/mgmt/usage` and `GET /v1/mgmt/audit?project_id=` — requests, tokens, average latency, and the call log  
+- `GET /v1/mgmt/gpu` — unavailable until `POST /v1/mgmt/gpu/report` (same honesty as train worker reports)  
+- `OPS_STORE_BACKEND=memory` (default) or `fs`. Postgres is that store's later swap and is not in compose
 
 ## Quick start — registry (mock + stub train)
 

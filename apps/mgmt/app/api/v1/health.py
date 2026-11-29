@@ -21,11 +21,14 @@ async def ready() -> dict:
     settings = get_settings()
     queue_backend = (settings.job_queue_backend or "memory").strip().lower()
     controls_backend = (settings.controls_backend or "memory").strip().lower()
+    ops_backend = (settings.ops_store_backend or "memory").strip().lower()
     return {
         "ready": True,
         "service": "mgmt",
         "queueBackend": queue_backend,
         "controlsBackend": controls_backend,
+        # memory | fs. Postgres is the same OpsStore surface and is not in compose.
+        "opsStore": ops_backend,
         # Memory worker lives in this process. Redis expects python -m app.jobs.worker.
         "worker": "in-process" if queue_backend in _MEMORY else "external",
     }

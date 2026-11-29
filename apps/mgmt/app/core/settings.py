@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     job_webhook_timeout_seconds: float = 3.0
     job_max_body_bytes: int = 5_000_000
     job_max_active_per_project: int = 4
+    # memory (default) or fs. Postgres is the same store interface and is not in compose.
+    ops_store_backend: str = "memory"
+    ops_store_dir: str = "./data/ops"
 
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}

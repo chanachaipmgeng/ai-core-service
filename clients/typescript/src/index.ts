@@ -39,15 +39,17 @@ export class AiCoreClient {
   private readonly faceBaseUrl: string;
   private readonly visionBaseUrl: string;
   private readonly registryBaseUrl: string;
+  private readonly mgmtBaseUrl: string;
 
   constructor(
     private readonly baseUrl: string,
     private readonly apiKey: string,
-    opts: { faceBaseUrl?: string; visionBaseUrl?: string; registryBaseUrl?: string } = {},
+    opts: { faceBaseUrl?: string; visionBaseUrl?: string; registryBaseUrl?: string; mgmtBaseUrl?: string } = {},
   ) {
     this.faceBaseUrl = (opts.faceBaseUrl ?? baseUrl).replace(/\/$/, "");
     this.visionBaseUrl = (opts.visionBaseUrl ?? baseUrl).replace(/\/$/, "");
     this.registryBaseUrl = (opts.registryBaseUrl ?? baseUrl).replace(/\/$/, "");
+    this.mgmtBaseUrl = (opts.mgmtBaseUrl ?? baseUrl).replace(/\/$/, "");
   }
 
   private headers(extra?: Record<string, string>): HeadersInit {
@@ -355,6 +357,52 @@ export class AiCoreClient {
       headers: { "X-API-Key": this.apiKey },
     });
     if (!res.ok) throw new Error(`listPlaygroundHistory ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async listOpsProjects(): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/projects`, { headers: { "X-API-Key": this.apiKey } });
+    if (!res.ok) throw new Error(`listOpsProjects ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async createOpsProject(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/projects`, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`createOpsProject ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async issueOpsKey(projectId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/projects/${encodeURIComponent(projectId)}/keys`, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`issueOpsKey ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async opsUsage(projectId?: string): Promise<Record<string, unknown>> {
+    const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/usage${q}`, { headers: { "X-API-Key": this.apiKey } });
+    if (!res.ok) throw new Error(`opsUsage ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async opsAudit(projectId?: string): Promise<Record<string, unknown>> {
+    const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/audit${q}`, { headers: { "X-API-Key": this.apiKey } });
+    if (!res.ok) throw new Error(`opsAudit ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async opsGpu(): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/gpu`, { headers: { "X-API-Key": this.apiKey } });
+    if (!res.ok) throw new Error(`opsGpu ${res.status}: ${await res.text()}`);
     return res.json();
   }
 }

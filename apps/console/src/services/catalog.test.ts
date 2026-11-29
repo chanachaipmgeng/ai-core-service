@@ -15,6 +15,10 @@ describe("catalog", () => {
     expect(CONSOLE_PANELS.some((p) => p.id === "playground")).toBe(true);
     expect(CONSOLE_PANELS.some((p) => p.id === "train")).toBe(true);
     expect(CONSOLE_PANELS.find((p) => p.id === "playground")?.path).toBe("/playground");
+    expect(CONSOLE_PANELS.some((p) => p.id === "projects")).toBe(true);
+    expect(CONSOLE_PANELS.some((p) => p.id === "usage")).toBe(true);
+    expect(CONSOLE_PANELS.some((p) => p.id === "audit")).toBe(true);
+    expect(CONSOLE_PANELS.find((p) => p.id === "projects")?.path).toBe("/projects");
     expect(CONSOLE_PANELS.some((p) => p.id === "settings")).toBe(true);
     expect(CONSOLE_PANELS.find((p) => p.id === "train")?.path).toBe("/train");
   });

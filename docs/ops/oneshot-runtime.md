@@ -78,7 +78,18 @@ AI_CORE_REGISTRY_URL=http://<ai-core-host>:8091
 | AI_Portfolio | mgmt or gateway (+ `GOOGLE_API_KEY` on gateway) |
 | myTask | mgmt or gateway |
 
-Do **not** move CCTV / attendance / PPE ROI / galleries into ai-core.
+**Ready-model loop:** registry activate/deploy writes `{modelKey}.pt` into the shared
+`vision_models` volume (`REGISTRY_MATERIALIZE_DIR=/models`). Product vision
+`modelId` must equal registry `modelKey`. Stage datasets via
+`POST /v1/datasets/stage` → `datasetUri` for `/v1/train/jobs`. Ops Console
+Registry panel: **Promote & smoke**.
+
+Optional IVAP train dual-path (no product PR required for core): keep Postgres as
+job/catalog SoT; when ready, point jobs at mgmt/registry
+`POST /v1/core/registry/v1/train/jobs` (or `AI_CORE_REGISTRY_URL`) with a staged URI.
+Triton clients in core remain stubs — use IVAP local Triton until a later cutover.
+
+Do **not** move CCTV / attendance / PPE ROI / galleries / GraphRAG into ai-core.
 
 ## Verify
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
-import { ApiError, apiJson } from "../services/api";
+import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
 
 type TrainJob = {
@@ -48,6 +48,28 @@ export function TrainPanel() {
     const id = window.setInterval(() => void refresh(), 2000);
     return () => window.clearInterval(id);
   }, [autoPoll, refresh]);
+
+  async function stageDataset(file: File | null) {
+    if (!file) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const res = await apiFetch(settings, "registry", "/v1/datasets/stage", {
+        method: "POST",
+        body: form,
+      });
+      const text = await res.text();
+      if (!res.ok) throw new ApiError(`stage ${res.status}`, res.status, text);
+      const body = JSON.parse(text) as { datasetUri?: string };
+      if (body.datasetUri) setDatasetUri(body.datasetUri);
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function createJob() {
     setBusy(true);
@@ -98,7 +120,7 @@ export function TrainPanel() {
     <>
       <PageHeader
         title="Train lab"
-        subtitle="Create / poll / cancel training jobs on registry /v1/train/* (TRAIN_BACKEND=stub|ultralytics). Activate weights under Registry."
+        subtitle="Stage a zip → datasetUri → /v1/train/jobs (stub|ultralytics). IVAP can dual-path via AI_CORE_REGISTRY_URL; Postgres stays job SoT."
         actions={
           <Link className="btn secondary" to="/registry">
             Open Registry
@@ -145,6 +167,16 @@ export function TrainPanel() {
             <input value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <div className="row">
+            <label className="btn secondary">
+              Stage zip → URI
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                hidden
+                disabled={busy}
+                onChange={(e) => void stageDataset(e.target.files?.[0] || null)}
+              />
+            </label>
             <button className="btn" type="button" disabled={busy} onClick={() => void createJob()}>
               Start job
             </button>
@@ -161,20 +193,20 @@ export function TrainPanel() {
           <h2>What this exercises</h2>
           <ul className="lab-list">
             <li>
+              <code>POST /v1/datasets/stage</code> — thin zip → pullable <code>datasetUri</code>
+            </li>
+            <li>
               <code>POST /v1/train/jobs</code> — queue stub or ultralytics run
             </li>
             <li>
               <code>GET /v1/train/jobs</code> — list + metrics when complete
             </li>
             <li>
-              <code>POST /v1/train/jobs/{"{id}"}/cancel</code> — cancel queued/running
-            </li>
-            <li>
-              Product dual-write path: <code>AI_CORE_REGISTRY_URL</code>
+              Product dual-path: <code>AI_CORE_MGMT_URL</code> / <code>AI_CORE_REGISTRY_URL</code> (IVAP train worker stays SoT until pointed here)
             </li>
           </ul>
           <p className="hint" style={{ marginTop: "0.75rem" }}>
-            Stub completes in ~1–2s with fake metrics. Ultralytics needs GPU image + dataset.
+            Stub completes in ~1–2s with fake metrics. Ultralytics needs GPU image + staged dataset. No annotate CMS in core.
           </p>
         </div>
       </div>

@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from app.services.vision.mock_engine import _filter_dets
+from app.services.vision.model_meta import load_model_meta
 from app.services.vision.path_utils import resolve_model_path
 from app.services.vision.triton_stub import TritonVisionClient
 
@@ -121,6 +122,7 @@ class UltralyticsVisionEngine:
                 if p.suffix.lower() not in {".pt", ".onnx", ".engine"}:
                     continue
                 seen.add(p.stem)
+                meta = load_model_meta(self.models_dir, p.stem) or {}
                 found.append(
                     {
                         "id": p.stem,
@@ -128,10 +130,15 @@ class UltralyticsVisionEngine:
                         "path": str(p),
                         "available": True,
                         "default": p.stem == self.default_model,
+                        "classList": meta.get("classList"),
+                        "version": meta.get("version"),
+                        "metrics": meta.get("metrics"),
+                        "fromRegistry": bool(meta),
                     }
                 )
         if self.default_model not in seen:
             path = resolve_model_path(self.models_dir, self.default_model)
+            meta = load_model_meta(self.models_dir, self.default_model) or {}
             found.insert(
                 0,
                 {
@@ -140,6 +147,10 @@ class UltralyticsVisionEngine:
                     "path": str(path),
                     "available": path.is_file(),
                     "default": True,
+                    "classList": meta.get("classList"),
+                    "version": meta.get("version"),
+                    "metrics": meta.get("metrics"),
+                    "fromRegistry": bool(meta),
                 },
             )
         return found
@@ -205,7 +216,15 @@ class UltralyticsVisionEngine:
         size = self._imgsz if imgsz is None else int(imgsz)
         results = self._model.predict(frame, conf=conf, iou=nms, imgsz=size, verbose=False)
         dets = _filter_dets(self._boxes_from_results(results), classes)
-        return {"width": int(w), "height": int(h), "modelId": mid, "detections": dets}
+        meta = load_model_meta(self.models_dir, mid) or {}
+        return {
+            "width": int(w),
+            "height": int(h),
+            "modelId": mid,
+            "detections": dets,
+            "classList": meta.get("classList"),
+            "metrics": meta.get("metrics"),
+        }
 
     def detect_batch(
         self,

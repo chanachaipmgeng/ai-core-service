@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, field_validator
 
 
@@ -48,6 +50,8 @@ class VisionDetectResponse(BaseModel):
     height: int
     modelId: str
     detections: list[VisionDetection]
+    classList: list[str] | None = None
+    metrics: dict[str, Any] | None = None
 
 
 class VisionDetectBatchJsonRequest(BaseModel):
@@ -70,9 +74,20 @@ class VisionModelInfo(BaseModel):
     path: str | None = None
     available: bool = False
     default: bool = False
+    classList: list[str] | None = None
+    version: str | None = None
+    metrics: dict[str, Any] | None = None
+    fromRegistry: bool = False
 
 
 class VisionModelsResponse(BaseModel):
     defaultModelId: str
     engine: str
     models: list[VisionModelInfo]
+
+
+class VisionReloadResponse(BaseModel):
+    reloaded: bool = True
+    engine: str
+    modelId: str | None = None
+    modelLoaded: bool = False

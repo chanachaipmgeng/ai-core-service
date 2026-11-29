@@ -66,7 +66,7 @@ async def start_vision_gpu_workers(
 
 
 async def stop_vision_gpu_workers() -> None:
-    global _started, _worker_tasks, _wake
+    global _started, _worker_tasks, _wake, _pending
     if not _started:
         return
     _started = False
@@ -77,7 +77,29 @@ async def stop_vision_gpu_workers() -> None:
     await asyncio.gather(*_worker_tasks, return_exceptions=True)
     _worker_tasks = []
     _wake = None
+    while _pending:
+        job = _pending.popleft()
+        if not job.future.done():
+            job.future.set_exception(RuntimeError("vision GPU workers stopped"))
     _executor.shutdown(wait=False, cancel_futures=True)
+
+
+def reset_vision_queue_for_tests() -> None:
+    """Hard-reset module globals between TestClient lifecycles (pytest)."""
+    global _started, _worker_count, _wake, _maxsize, _pending, _devices, _rr_device, _worker_tasks, _executor
+    _started = False
+    _worker_count = 0
+    _wake = None
+    _maxsize = 64
+    _pending = deque()
+    _devices = ["cpu"]
+    _rr_device = 0
+    _worker_tasks = []
+    try:
+        _executor.shutdown(wait=False, cancel_futures=True)
+    except Exception:  # noqa: BLE001
+        pass
+    _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vision-gpu")
 
 
 async def _worker_loop(idx: int) -> None:

@@ -28,10 +28,16 @@ services:
       TRAIN_WORK_DIR: ${TRAIN_WORK_DIR:-/data/registry/train_work}
       TRAIN_AUTO_REGISTER: ${TRAIN_AUTO_REGISTER:-true}
       TRAIN_AUTO_ACTIVATE: ${TRAIN_AUTO_ACTIVATE:-false}
+      # Shared with vision so activate/deploy writes {modelKey}.pt under VISION_MODELS_DIR
+      REGISTRY_MATERIALIZE_DIR: ${REGISTRY_MATERIALIZE_DIR:-/models}
+      REGISTRY_MATERIALIZE_ON_ACTIVATE: ${REGISTRY_MATERIALIZE_ON_ACTIVATE:-true}
+      VISION_RELOAD_URL: ${VISION_RELOAD_URL:-http://vision:8090/v1/vision/reload}
+      DATASET_STAGE_DIR: ${DATASET_STAGE_DIR:-/data/registry/datasets}
       HOST: 0.0.0.0
       PORT: 8091
     volumes:
       - registry_data:/data/registry
+      - vision_models:/models
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health')"]
       interval: 10s
@@ -40,3 +46,4 @@ services:
 
 volumes:
   registry_data:
+  vision_models:

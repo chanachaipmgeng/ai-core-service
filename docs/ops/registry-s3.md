@@ -42,7 +42,11 @@ docker compose -f deploy/docker-compose.yml \
 - `file:///path/to/data.yaml` (or dataset dir with `data.yaml`)
 - `s3://bucket/prefix/` — pulled with the same `REGISTRY_S3_*` credentials (MinIO OK)
 
-IVAP training worker remains product SoT until products point jobs at `/v1/train/*`.
+IVAP training worker remains product SoT until products point jobs at `/v1/train/*`
+(optional dual-path via `AI_CORE_MGMT_URL` / `AI_CORE_REGISTRY_URL`; Postgres stays catalog SoT).
+
+Thin dataset stage: `POST /v1/datasets/stage` → `datasetUri`. Activate/deploy materializes
+into `REGISTRY_MATERIALIZE_DIR` (shared with vision); see ADR-008.
 
 ### Verify
 

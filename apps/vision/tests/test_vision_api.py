@@ -121,6 +121,64 @@ def test_detect_deterministic(client, auth_headers, tiny_png):
     assert r1["detections"] == r2["detections"]
 
 
+def test_reload_and_registry_meta(auth_headers, tiny_png, tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("VISION_MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("VISION_ENGINE", "mock")
+    monkeypatch.setenv("CORE_API_KEYS", "test-vision-key")
+
+    (tmp_path / "ppe-deploy.pt").write_bytes(b"fake")
+    (tmp_path / "ppe-deploy.meta.json").write_text(
+        json.dumps(
+            {
+                "modelKey": "ppe-deploy",
+                "modelId": "ppe-deploy",
+                "version": "0.1.0",
+                "classList": ["helmet", "vest"],
+                "metrics": {"mAP50": 0.55},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    from app.core.settings import get_settings
+    from app.services.vision.queue import reset_vision_queue_for_tests
+    from app.services.vision.service import reset_engine_cache
+
+    get_settings.cache_clear()
+    reset_engine_cache()
+    reset_vision_queue_for_tests()
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        reload = c.post("/v1/vision/reload", headers=auth_headers)
+        assert reload.status_code == 200
+        assert reload.json()["reloaded"] is True
+
+        models = c.get("/v1/vision/models", headers=auth_headers).json()
+        assert any(m["id"] == "ppe-deploy" and m.get("fromRegistry") for m in models["models"])
+
+        b64 = base64.b64encode(tiny_png).decode()
+        det = c.post(
+            "/v1/vision/detect",
+            headers={**auth_headers, "Content-Type": "application/json"},
+            json={"imageBase64": b64, "modelId": "ppe-deploy", "confidence": 0.1},
+        )
+        assert det.status_code == 200
+        body = det.json()
+        assert body["modelId"] == "ppe-deploy"
+        assert body["classList"] == ["helmet", "vest"]
+        assert body["metrics"]["mAP50"] == 0.55
+
+    get_settings.cache_clear()
+    reset_engine_cache()
+    reset_vision_queue_for_tests()
+
+
 def test_ready_ultralytics_requires_model(monkeypatch):
     """When VISION_REQUIRE_MODEL=true and Ultralytics fails to load, /ready is 503."""
     monkeypatch.setenv("VISION_ENGINE", "ultralytics")
@@ -130,10 +188,12 @@ def test_ready_ultralytics_requires_model(monkeypatch):
     monkeypatch.setenv("VISION_DEVICE", "cuda:0")
 
     from app.core.settings import get_settings
+    from app.services.vision.queue import reset_vision_queue_for_tests
     from app.services.vision.service import reset_engine_cache
 
     get_settings.cache_clear()
     reset_engine_cache()
+    reset_vision_queue_for_tests()
 
     class _BrokenUltralytics:
         name = "ultralytics"
@@ -172,3 +232,4 @@ def test_ready_ultralytics_requires_model(monkeypatch):
 
     get_settings.cache_clear()
     reset_engine_cache()
+    reset_vision_queue_for_tests()

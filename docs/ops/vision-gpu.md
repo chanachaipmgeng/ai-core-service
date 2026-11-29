@@ -25,7 +25,10 @@ Full stack: see [`oneshot-runtime.md`](./oneshot-runtime.md).
 | `VISION_ENGINE` | `ultralytics` | Keep `mock` for CI |
 | `VISION_DEVICE` | `cuda:0` | |
 | `VISION_DEFAULT_MODEL` | `yolov8n` | Baked into GPU image under `/models` |
-| `VISION_MODELS_DIR` | `/models` | Mount extra `.pt` / PPE weights here |
+| `VISION_MODELS_DIR` | `/models` | Mount extra `.pt` / PPE weights here; registry activate/deploy materializes `{modelKey}.pt` + `.meta.json` into this dir (shared volume) |
+| (product) `modelId` | = registry `modelKey` | After materialize, detect with the registry key |
+
+`POST /v1/vision/reload` drops the cached engine after materialize. Triton YOLO remains a **stub** (`VISION_TRITON_URL` set → no-op fallthrough to local engine).
 | `VISION_REQUIRE_MODEL` | `true` | `/ready` → **503** until load succeeds |
 | `VISION_ALLOW_CPU_FALLBACK` | `false` | Fail instead of silent CPU |
 | `CORE_API_KEYS` | (required) | Same as products `AI_CORE_API_KEY` |

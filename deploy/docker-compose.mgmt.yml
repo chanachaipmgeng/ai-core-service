@@ -1,7 +1,25 @@
 # Management BFF (:8093) — aggregate status + /v1/core/{process}/* proxy.
 # Upstream URLs default to host.docker.internal (published ports) so the BFF
 # works even when Docker bridge hairpin/CC networking is restricted.
+# Postgres holds projects, key hashes, usage_logs, audit_logs, and in-process jobs.
+# Rate-limit counters and GPU reports stay in the BFF process. Pytest keeps memory.
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${OPS_POSTGRES_USER:-ai_core}
+      POSTGRES_PASSWORD: ${OPS_POSTGRES_PASSWORD:-ai_core}
+      POSTGRES_DB: ${OPS_POSTGRES_DB:-ai_core}
+    ports:
+      - "5432:5432"
+    volumes:
+      - mgmt_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${OPS_POSTGRES_USER:-ai_core} -d ${OPS_POSTGRES_DB:-ai_core}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   mgmt:
     build:
       context: ..
@@ -20,8 +38,11 @@ services:
       JOB_TRAIN_EXECUTOR: ${JOB_TRAIN_EXECUTOR:-registry}
       SERVICE_PROJECT_ID: ${SERVICE_PROJECT_ID:-service}
       # PROJECT_API_KEYS: '[{"project_id":"demo","key":"...","rate_limit_per_min":60,"token_quota":100000}]'
-      # memory (default) or fs. Postgres is the same OpsStore and is not in this compose file.
-      OPS_STORE_BACKEND: ${OPS_STORE_BACKEND:-memory}
+      # postgres is this OpsStore. Override with memory or fs for a process-local directory.
+      # In-process jobs are rows in Postgres. redis remains the only external broker.
+      OPS_STORE_BACKEND: ${OPS_STORE_BACKEND:-postgres}
+      # If you change OPS_POSTGRES_*, set OPS_DATABASE_URL to the same user, password, and database.
+      OPS_DATABASE_URL: ${OPS_DATABASE_URL:-postgresql://ai_core:ai_core@postgres:5432/ai_core}
       OPS_STORE_DIR: ${OPS_STORE_DIR:-/tmp/ai-core-ops}
       GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:8088}
       FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
@@ -30,12 +51,21 @@ services:
       HOST: 0.0.0.0
       PORT: 8093
     depends_on:
-      - gateway
-      - face
-      - vision
-      - registry
+      postgres:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+      face:
+        condition: service_started
+      vision:
+        condition: service_started
+      registry:
+        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8093/health')"]
       interval: 10s
       timeout: 3s
       retries: 5
+
+volumes:
+  mgmt_postgres:

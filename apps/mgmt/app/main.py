@@ -28,7 +28,7 @@ from app.jobs.queue import build_queue
 from app.jobs.worker import run_worker
 from app.ops.identity import required_scope, resolve_caller, submitted_job_type
 from app.ops.preview import clip_bytes, error_text, input_preview, materialize
-from app.ops.store import OpsStore, build_ops_store
+from app.ops.store import OpsStoreSurface, build_ops_store
 
 _MEMORY_BACKENDS = {"memory", "inmemory", "in-memory", "in-process", "inprocess", "local"}
 
@@ -38,20 +38,23 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     keys = KeyDirectory.from_settings(settings)
     store = build_ops_store(settings)
-    store.apply_policies(keys)
-    app.state.keys = keys
-    app.state.ops = store
-    app.state.controls = build_controls(settings, keys)
-    app.state.queue = build_queue(settings)
-    app.state.executor = build_executor(settings)
-    stop = asyncio.Event()
-    backend = (settings.job_queue_backend or "memory").strip().lower()
+    queue = None
     worker: asyncio.Task[None] | None = None
-    # Redis mode leaves the consumer to `python -m app.jobs.worker` so the door
-    # process does not also run a second worker against the same list.
-    if backend in _MEMORY_BACKENDS:
-        worker = asyncio.create_task(run_worker(app.state.queue, app.state.executor, stop))
+    stop = asyncio.Event()
     try:
+        store.apply_policies(keys)
+        app.state.keys = keys
+        app.state.ops = store
+        app.state.controls = build_controls(settings, keys)
+        queue = build_queue(settings)
+        app.state.queue = queue
+        app.state.executor = build_executor(settings)
+        backend = (settings.job_queue_backend or "memory").strip().lower()
+        # Redis mode leaves the consumer to `python -m app.jobs.worker` so the door
+        # process does not also run a second worker against the same list.
+        # Postgres job rows still use this in-process worker when the queue backend is memory.
+        if backend in _MEMORY_BACKENDS:
+            worker = asyncio.create_task(run_worker(queue, app.state.executor, stop))
         yield
     finally:
         stop.set()
@@ -59,12 +62,16 @@ async def lifespan(app: FastAPI):
             worker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await worker
+        for resource in (queue, store):
+            close = getattr(resource, "close", None)
+            if callable(close):
+                close()
         await close_http_client()
 
 
 app = FastAPI(
     title="AI Core Management",
-    version="0.9.0",
+    version="0.9.1",
     description="Ops Console BFF: status, reverse proxy, async jobs, per-project limits, projects and audit",
     lifespan=lifespan,
 )
@@ -88,7 +95,7 @@ async def core_guard(request: Request, call_next):
     if not raw_key:
         return error_response("unauthorized", "Invalid or missing X-API-Key", 401, request_id)
     ops_store = getattr(request.app.state, "ops", None)
-    if not isinstance(ops_store, OpsStore):
+    if not isinstance(ops_store, OpsStoreSurface):
         return error_response("misconfigured", "Ops store is not ready", 503, request_id)
     caller = resolve_caller(raw_key, keys, ops_store)
     if caller is None:
@@ -157,7 +164,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-def _audit(request: Request, store: OpsStore, response, started: float, *, tokens: int) -> None:
+def _audit(request: Request, store: OpsStoreSurface, response, started: float, *, tokens: int) -> None:
     project_id = getattr(request.state, "project_id", None)
     if not project_id:
         return

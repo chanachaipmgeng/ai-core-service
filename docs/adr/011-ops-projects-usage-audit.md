@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted (2026-11-29)
+Accepted (2026-11-29). Superseded for the Postgres swap by [ADR-012](012-postgres-ops-store.md).
+
+## Update (2026-11-29)
+
+ADR-012 implements `OPS_STORE_BACKEND=postgres`. The paragraph below that says Postgres is not implemented is this ADR's original decision. Startup no longer rejects that backend.
 
 ## Context
 

@@ -15,7 +15,7 @@ from app.core.auth import require_api_key
 from app.core.errors import error_body
 from app.core.guard import request_id_for
 from app.core.keys import KeyDirectory, ProjectPolicy, valid_project_id
-from app.ops.store import STORE_NOTE, OpsStore
+from app.ops.store import STORE_NOTE, OpsStoreSurface
 
 router = APIRouter(prefix="/v1/mgmt", tags=["mgmt"], dependencies=[Depends(require_api_key)])
 
@@ -51,9 +51,9 @@ class GpuReportIn(BaseModel):
     detail: str | None = None
 
 
-def _store(request: Request) -> OpsStore:
+def _store(request: Request) -> OpsStoreSurface:
     store = getattr(request.app.state, "ops", None)
-    if not isinstance(store, OpsStore):
+    if not isinstance(store, OpsStoreSurface):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=error_body("misconfigured", "Ops store is not ready", 503, request_id_for(request)),

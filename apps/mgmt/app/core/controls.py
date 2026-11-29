@@ -2,7 +2,9 @@
 
 ``build_controls`` is the swap point. ``CONTROLS_BACKEND=memory`` (default) keeps
 counters in the BFF process. ``CONTROLS_BACKEND=redis`` uses the same admit/finish
-methods against Redis. There is no second limiter.
+methods against Redis. There is no second limiter. The Postgres ops store does
+not move these counters: a restart admits again until the in-memory window,
+tokens_used, and breaker catch up. Configured limits stay on the project.
 """
 
 from __future__ import annotations

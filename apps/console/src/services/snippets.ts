@@ -1,6 +1,6 @@
 /** Samples a new project can send to the Mgmt BFF door. Values come from the lab form. */
 
-export type CoreProcess = "gateway" | "face" | "vision";
+export type CoreProcess = "gateway" | "face" | "vision" | "bff";
 
 export type FormField = {
   name: string;
@@ -35,6 +35,7 @@ export function snippetOrigin(mgmtUrl: string): string {
 export function doorUrl(call: Pick<SnippetCall, "origin" | "process" | "path">): string {
   const root = snippetOrigin(call.origin);
   const path = call.path.startsWith("/") ? call.path : `/${call.path}`;
+  if (call.process === "bff") return `${root}${path}`;
   return `${root}/v1/core/${call.process}${path}`;
 }
 

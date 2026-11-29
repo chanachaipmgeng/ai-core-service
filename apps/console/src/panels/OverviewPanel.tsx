@@ -43,6 +43,15 @@ const LIVE_LABS = [
   },
 ] as const;
 
+const BFF_SURFACES = [
+  { to: "/jobs", title: "Jobs", blurb: "Enqueue train, video, OCR, RAG, or stream and poll job_id" },
+  { to: "/ocr", title: "OCR", blurb: "Text and digital PDF text layer. Batch returns job_id" },
+  { to: "/rag", title: "RAG", blurb: "Ingest and query this project's in-memory index" },
+  { to: "/streams", title: "Streams", blurb: "Register a source. Ingest stays off" },
+  { to: "/guardrails", title: "Guardrails", blurb: "Rule check and pre-promote eval" },
+  { to: "/adapters", title: "Adapters", blurb: "Triton health stays stub. vLLM/TGI chat forwards when configured" },
+] as const;
+
 export function OverviewPanel() {
   const { settings } = useSettings();
   const [status, setStatus] = useState<Record<ProcessId, ProcessPing | null>>({
@@ -121,6 +130,17 @@ export function OverviewPanel() {
 
       <div className="grid cols-4" style={{ marginBottom: "1rem" }}>
         {LIVE_LABS.map((lab) => (
+          <Link key={lab.to} to={lab.to} className="card lab-card">
+            <h2>{lab.title}</h2>
+            <p className="hint" style={{ margin: 0 }}>
+              {lab.blurb}
+            </p>
+          </Link>
+        ))}
+      </div>
+
+      <div className="grid cols-3" style={{ marginBottom: "1rem" }}>
+        {BFF_SURFACES.map((lab) => (
           <Link key={lab.to} to={lab.to} className="card lab-card">
             <h2>{lab.title}</h2>
             <p className="hint" style={{ margin: 0 }}>

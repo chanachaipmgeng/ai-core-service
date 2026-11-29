@@ -66,4 +66,20 @@ describe("lab snippets", () => {
     expect(vision.javascript).toContain("0.35");
     expect(vision.javascript).toContain("frame.jpg");
   });
+
+  it("keeps BFF-native routes on the management origin", () => {
+    const call = {
+      id: "ocr",
+      label: "Read one",
+      origin: "http://127.0.0.1:8093",
+      process: "bff" as const,
+      method: "POST" as const,
+      path: "/v1/core/ocr",
+      json: { text: "dock" },
+    };
+    expect(doorUrl(call)).toBe("http://127.0.0.1:8093/v1/core/ocr");
+    expect(buildSnippets(call).curl).toContain("/v1/core/ocr");
+    expect(buildSnippets(call).curl).not.toContain("/v1/core/bff");
+    expect(buildSnippets(call).python).toContain("dock");
+  });
 });

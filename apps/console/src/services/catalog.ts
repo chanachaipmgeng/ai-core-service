@@ -13,6 +13,12 @@ export type PanelId =
   | "train"
   | "media"
   | "registry"
+  | "jobs"
+  | "ocr"
+  | "rag"
+  | "streams"
+  | "guardrails"
+  | "adapters"
   | "usage"
   | "audit";
 
@@ -95,6 +101,12 @@ export const CONSOLE_PANELS: ConsolePanel[] = [
   { id: "train", title: "Train lab", path: "/train", processId: "registry" },
   { id: "media", title: "Datasets", path: "/media", processId: null },
   { id: "registry", title: "Registry", path: "/registry", processId: "registry" },
+  { id: "jobs", title: "Jobs", path: "/jobs", processId: null },
+  { id: "ocr", title: "OCR", path: "/ocr", processId: null },
+  { id: "rag", title: "RAG", path: "/rag", processId: null },
+  { id: "streams", title: "Streams", path: "/streams", processId: null },
+  { id: "guardrails", title: "Guardrails", path: "/guardrails", processId: null },
+  { id: "adapters", title: "Adapters", path: "/adapters", processId: null },
   { id: "usage", title: "Usage / GPU", path: "/usage", processId: null },
   { id: "audit", title: "Audit", path: "/audit", processId: null },
   { id: "settings", title: "Settings", path: "/settings", processId: null },

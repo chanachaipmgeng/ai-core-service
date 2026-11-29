@@ -45,9 +45,9 @@ export function CopyCode({ hint, calls }: { hint: string; calls: SnippetCall[] }
       <p className="hint">{hint}</p>
       {calls.length > 1 ? (
         <div className="field">
-          <label htmlFor={`copy-${current.process}`}>Request</label>
+          <label htmlFor={`copy-${current.process}-${current.id}`}>Request</label>
           <select
-            id={`copy-${current.process}`}
+            id={`copy-${current.process}-${current.id}`}
             value={current.id}
             onChange={(event) => setActive(event.target.value)}
           >

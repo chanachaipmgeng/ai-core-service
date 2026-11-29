@@ -45,5 +45,5 @@ Upstream proxy calls are what move the breaker. Job create/poll does not reset i
 - CI stays on memory and stub/registry-mock. Redis, CUDA, boto3, and ultralytics are not required.
 - Video and OCR jobs are accepted so callers can integrate the door. Their results are not documents or frames.
 - A full train remains registry's job. The BFF poll budget is short so the worker is not pinned to one GPU run; `GET` refreshes a running handoff.
-- In-memory counters reset when the process restarts. That is the memory backend, not a durable quota ledger.
+- In-memory counters reset when the process restarts. That is the memory ops store. When `OPS_STORE_BACKEND=postgres` and `CONTROLS_BACKEND=memory`, ADR-012 keeps the same limiter's rows in `project_controls` and rebuilds spent tokens from `usage_logs`.
 - Postgres, a vector DB, and a Redis service are still not part of core. The interfaces above are the swap when they are added.

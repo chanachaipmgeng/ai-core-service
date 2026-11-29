@@ -1,8 +1,10 @@
 """Create-on-start tables for the Postgres ops store.
 
 This repo has no migration tool. ``ensure_schema`` is idempotent and is the
-only schema step. There is no vector extension, no GPU table, and no second
-directory of tables.
+only schema step. There is no vector extension and no second directory of tables.
+``project_controls`` holds the rate window and circuit breaker. Spent tokens in
+that row are rebuilt from ``usage_logs`` on startup. ``gpu_reports`` holds worker
+GPU posts. There is no table named ``gpu``.
 """
 
 from __future__ import annotations
@@ -76,6 +78,27 @@ _STATEMENTS: tuple[str, ...] = (
         updated_at TIMESTAMPTZ NOT NULL,
         webhook_sent BOOLEAN NOT NULL DEFAULT FALSE,
         worker_active BOOLEAN NOT NULL DEFAULT FALSE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS project_controls (
+        project_id TEXT PRIMARY KEY,
+        tokens_used INTEGER NOT NULL DEFAULT 0,
+        window_start TIMESTAMPTZ,
+        window_count INTEGER NOT NULL DEFAULT 0,
+        inflight INTEGER NOT NULL DEFAULT 0,
+        failures INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'closed',
+        opened_at TIMESTAMPTZ,
+        probe BOOLEAN NOT NULL DEFAULT FALSE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS gpu_reports (
+        worker_id TEXT PRIMARY KEY,
+        gpu JSONB,
+        detail TEXT,
+        reported_at TIMESTAMPTZ NOT NULL
     )
     """,
     "CREATE INDEX IF NOT EXISTS api_keys_project_idx ON api_keys (project_id)",

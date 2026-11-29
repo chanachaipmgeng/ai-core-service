@@ -21,23 +21,22 @@ Tables are created on startup:
 | `usage_logs` | one row per `/v1/core` call; `GET /v1/mgmt/usage` sums them |
 | `audit_logs` | the same calls with input and output previews, capped at 2000 |
 | `jobs` | in-process queue only (`JOB_QUEUE_BACKEND=memory`) |
+| `project_controls` | rate window, circuit breaker, spent-token counter |
+| `gpu_reports` | last `POST /v1/mgmt/gpu/report` per worker |
 
 Issued keys are still sha256. The raw secret is returned once and is not a column. `expires_at` is null until something sets it; a past timestamp is treated as revoked. `rate_limit` on the key is copied from the project. The limiter still reads the project policy.
 
 `JOB_QUEUE_BACKEND=redis` does not also write the `jobs` table. Redis remains the only external broker. With Postgres and the memory queue, the worker still runs inside the BFF. A restart requeues `queued` and `running` rows for that one worker. Two BFF processes must not share this table while the queue backend is memory.
 
-These stay in process memory:
-
-- Rate-limit window, `tokens_used`, and the circuit breaker (`CONTROLS_BACKEND`). Configured `quota_config` is durable. The spent-token counter is not rebuilt from `usage_logs`, so a restart admits requests again until the in-memory counter reaches the quota. Usage totals still include the earlier calls.
-- GPU reports. `GET /v1/mgmt/gpu` is unavailable until a worker posts again. The host does not invent NVIDIA metrics.
+`CONTROLS_BACKEND=memory` with this store reads and writes `project_controls`. That is the same limiter, not a third backend. `CONTROLS_BACKEND=redis` does not also write the table. On startup, `tokens_used` is set from `SUM(usage_logs.tokens)` for each project, then live admits debit the row. A project that already hit quota stays denied after a restart. In-flight count and the half-open probe are cleared on startup because those requests died with the process. The rate window (`window_start`, `window_count`) and the breaker (`state`, `failures`, `opened_at`) stay. `GET /v1/mgmt/gpu` stays unavailable until a worker posts. Postgres keeps that report. The host does not invent NVIDIA metrics.
 
 No vector extension, Triton client, OCR engine, RAG index, or product gallery.
 
-`memory` and `fs` stay. `fs` still writes GPU reports into `ops.json`. Postgres does not.
+`memory` and `fs` stay. On those backends the rate window, spent-token counter, and circuit breaker still live in the process, so a restart admits again until the in-memory counter reaches the quota. `fs` still writes GPU reports into `ops.json`. `memory` drops them.
 
 ## Consequences
 
 - CI does not need a Postgres server. The client library is installed. `apps/mgmt/tests/test_ops_postgres.py` skips when nothing accepts `OPS_DATABASE_URL`.
-- A memory store is still empty after restart. Postgres keeps projects, hashes, usage, audit, and in-process jobs.
+- A memory store is still empty after restart. Postgres keeps projects, hashes, usage, audit, in-process jobs, the rate window, the spent-token counter, the circuit breaker, and GPU reports.
 - Playground history stays on the registry process (ADR-009). Model bytes stay in the registry store.
 - The console is still ops/dev. This database is not customer SSO.

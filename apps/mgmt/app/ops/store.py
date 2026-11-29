@@ -1,10 +1,12 @@
 """Projects, hashed API keys, usage counters, audit rows, and GPU reports.
 
 ``OPS_STORE_BACKEND=memory`` (default) keeps this in the BFF process.
-``OPS_STORE_BACKEND=fs`` writes one JSON file. ``OPS_STORE_BACKEND=postgres``
-is this same store (see ``pg_store``): projects, key hashes, usage_logs,
-audit_logs, and in-process jobs. Rate-limit counters and GPU reports stay in
-memory on every backend. Do not add a second directory.
+``OPS_STORE_BACKEND=fs`` writes one JSON file, including GPU reports.
+``OPS_STORE_BACKEND=postgres`` is this same store (see ``pg_store``): projects,
+key hashes, usage_logs, audit_logs, in-process jobs, project_controls, and
+gpu_reports. On postgres, spent tokens are rebuilt from usage_logs at startup.
+memory and fs keep the rate window, spent tokens, and circuit breaker in the
+process. Do not add a second directory.
 """
 
 from __future__ import annotations
@@ -41,10 +43,13 @@ REPORT_SHAPE = {
 
 STORE_NOTE = (
     "Issued keys are sha256 only; the raw secret is returned once. "
-    "OPS_STORE_BACKEND=memory keeps projects, hashes, usage, and audit in this process. "
-    "fs writes OPS_STORE_DIR/ops.json. "
-    "postgres writes projects, api_keys, usage_logs, audit_logs, and in-process jobs "
-    "to OPS_DATABASE_URL. Rate-limit counters and GPU reports stay in memory."
+    "OPS_STORE_BACKEND=memory keeps projects, hashes, usage, audit, and GPU reports in this process. "
+    "fs writes OPS_STORE_DIR/ops.json, including GPU reports. "
+    "postgres writes projects, api_keys, usage_logs, audit_logs, in-process jobs, "
+    "project_controls, and gpu_reports to OPS_DATABASE_URL. "
+    "On postgres startup, spent tokens are SUM(usage_logs.tokens), so a restart does not "
+    "re-admit a project that already hit quota. memory and fs keep the rate window, spent "
+    "tokens, and circuit breaker in the process (CONTROLS_BACKEND=memory; Redis is that same swap)."
 )
 
 
@@ -93,7 +98,7 @@ class OpsStoreSurface(Protocol):
 
 
 def assemble_gpu_snapshot(reported: list[dict]) -> dict:
-    """GPU reports are a live process snapshot. They are not a Postgres table."""
+    """GPU snapshot from reported workers. The host adds no invented NVIDIA metrics."""
     rows = [dict(row) for row in reported]
     if not any(row["workerId"] == "local" for row in rows):
         rows.insert(

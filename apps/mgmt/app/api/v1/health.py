@@ -27,7 +27,7 @@ async def ready() -> dict:
         "service": "mgmt",
         "queueBackend": queue_backend,
         "controlsBackend": controls_backend,
-        # memory | fs | postgres. Rate-limit counters and GPU reports stay in memory.
+        # memory | fs | postgres. postgres also keeps project_controls and gpu_reports.
         "opsStore": ops_backend,
         # Memory worker lives in this process. Redis expects python -m app.jobs.worker.
         "worker": "in-process" if queue_backend in _MEMORY else "external",

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.core.settings import get_settings
+
 router = APIRouter(tags=["health"])
+
+_MEMORY = {"memory", "inmemory", "in-memory", "in-process", "inprocess", "local"}
 
 
 @router.get("/health")
@@ -14,4 +18,14 @@ async def health() -> dict:
 
 @router.get("/ready")
 async def ready() -> dict:
-    return {"ready": True, "service": "mgmt"}
+    settings = get_settings()
+    queue_backend = (settings.job_queue_backend or "memory").strip().lower()
+    controls_backend = (settings.controls_backend or "memory").strip().lower()
+    return {
+        "ready": True,
+        "service": "mgmt",
+        "queueBackend": queue_backend,
+        "controlsBackend": controls_backend,
+        # Memory worker lives in this process. Redis expects python -m app.jobs.worker.
+        "worker": "in-process" if queue_backend in _MEMORY else "external",
+    }

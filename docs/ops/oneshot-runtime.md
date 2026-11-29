@@ -45,7 +45,7 @@ docker compose \
 | registry | **8091** | `registry.gpu` train + `registry.minio` S3 blobs |
 | minio | **9000** / console **9001** | durable artifacts |
 | console | **8092** | Ops SPA |
-| mgmt | **8093** | BFF status + `/v1/core/*` proxy |
+| mgmt | **8093** | BFF status, `/v1/core/*` proxy, jobs, per-project limits |
 
 Omit GPU overlays (and MinIO) for a CPU mock stack — use only the base `docker-compose.*.yml` files without `*.gpu.yml` / `*.minio.yml`.
 

@@ -9,11 +9,11 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/vision` | **8090** | `vision-inference` — YOLO detect / batch / models |
 | `apps/registry` | **8091** | `model-registry` + train (`stub` \| `ultralytics`) + store (`mock` \| `fs` \| `s3`) |
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
-| `apps/mgmt` | **8093** | Management BFF — aggregate status + `/v1/core/{process}` proxy |
+| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/{process}` proxy, async jobs, per-project limits |
 
-OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.7.0).
+OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.8.0).
 
-- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**)
+- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**)
 
 **Product locals stay:** IVAP / Sentinel / Portfolio keep their engines; cutover is opt-in via `AI_CORE_*_URL` flags.
 
@@ -42,7 +42,9 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 
 - `GET /v1/mgmt/status` — parallel health/ready  
 - `GET /v1/mgmt/catalog` — `AI_CORE_*_URL` hints  
-- `/v1/core/{gateway|face|vision|registry}/…` — reverse proxy with `X-API-Key`
+- `/v1/core/{gateway|face|vision|registry}/…` — reverse proxy  
+- `POST /v1/core/jobs` → `job_id`, poll `GET /v1/core/jobs/{job_id}` (train handoff; video and batch OCR are stubs)  
+- `/v1/core/*` — `X-API-Key` or Bearer bound to `project_id`, plus rate limit, token quota, and a per-project circuit breaker
 
 ## Quick start — registry (mock + stub train)
 
@@ -93,7 +95,7 @@ Products: `AI_CORE_MGMT_URL` (preferred) or process URLs + `AI_CORE_API_KEY`. Ga
 
 ## Auth
 
-Send `X-API-Key` matching `CORE_API_KEYS`. Optional `X-Tenant-Id` is logged only.
+Send `X-API-Key` matching `CORE_API_KEYS`, or `Authorization: Bearer` with the same secret. On the BFF that secret resolves to `project_id`. Optional `X-Tenant-Id` is logged only and is not RBAC. Project keys are a JSON list in `PROJECT_API_KEYS`; the process stores sha256 hashes, not the raw secrets.
 
 ## Tests
 

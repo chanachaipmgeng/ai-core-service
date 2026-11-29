@@ -23,6 +23,27 @@ class Settings(BaseSettings):
     # Outbound key when proxying (defaults to first CORE_API_KEYS entry).
     proxy_api_key: str = ""
 
+    # Shared CORE_API_KEYS map to this project. Project keys override on secret collision.
+    service_project_id: str = "service"
+    # JSON list: {"project_id","key","rate_limit_per_min","token_quota"}. Raw key is hashed at load.
+    project_api_keys: str = ""
+    default_rate_limit_per_min: int = 600
+    default_token_quota: int = 1_000_000
+    default_token_cost: int = 1
+    breaker_failure_threshold: int = 5
+    breaker_recovery_seconds: float = 30.0
+    breaker_max_inflight: int = 8
+    # memory (default; Redis is not in compose) or redis. Not both, and not a second broker.
+    job_queue_backend: str = "memory"
+    controls_backend: str = "memory"
+    redis_url: str = ""
+    # registry hands train to :8091. stub records status without calling registry.
+    job_train_executor: str = "registry"
+    job_train_poll_seconds: float = 2.0
+    job_webhook_timeout_seconds: float = 3.0
+    job_max_body_bytes: int = 5_000_000
+    job_max_active_per_project: int = 4
+
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}
 

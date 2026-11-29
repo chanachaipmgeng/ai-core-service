@@ -1,15 +1,20 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
     Phase 2C/2D model-registry + train (stub|ultralytics) + object store (mock|fs|s3) +
     dataset stage + activate→vision materialize + production rollback + ops playground
-    history + train worker status on :8091, Ops Console on :8092, mgmt :8093.
+    history + train worker status on :8091, Ops Console on :8092.
+    Mgmt BFF on :8093 is the door: `/v1/core/{gateway,face,vision,registry}/*` proxy,
+    `POST/GET /v1/core/jobs` (train handoff, video and batch OCR tracked by a stub),
+    and per-project rate limit, token quota, and circuit breaker.
+    X-API-Key or Bearer resolves to project_id. Keys are stored as hashes.
     Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
+    Triton, vLLM, OCR, RAG, stream, and guardrails engines are not part of this contract.
 servers:
   - url: http://localhost:8088
     description: Phase 1 gateway (llm / stt / tts / text embeddings)
@@ -21,6 +26,8 @@ servers:
     description: Phase 2C/2D model-registry + training
   - url: http://localhost:8092
     description: Ops Console (static SPA)
+  - url: http://localhost:8093
+    description: Management BFF (proxy, jobs, per-project limits)
 security:
   - ApiKeyAuth: []
 tags:
@@ -35,6 +42,7 @@ tags:
   - name: datasets
   - name: train
   - name: ops
+  - name: jobs
 paths:
   /health:
     get:
@@ -951,12 +959,123 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "400":
           $ref: "#/components/responses/Error"
+  /v1/core/jobs:
+    post:
+      tags: [jobs]
+      summary: Accept train, video, or batch OCR work and return job_id
+      description: |
+        Served by the management BFF (:8093). The handler enqueues and returns
+        immediately. Train is handed to registry when JOB_TRAIN_EXECUTOR=registry.
+        Video and batch OCR (`type` `ocr` or `batch_ocr`) are tracked by a stub
+        executor; core has no video or OCR engine. Callers send X-API-Key or
+        Bearer. The key's project_id is stored on the job. Optional webhook_url
+        is invoked after a terminal status. Rate limit, token quota, and the
+        per-project circuit breaker apply before the job is queued.
+      operationId: createCoreJob
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CoreJobCreate"
+          multipart/form-data:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type:
+                  type: string
+                url:
+                  type: string
+                webhook_url:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "202":
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "403":
+          $ref: "#/components/responses/MgmtError"
+        "413":
+          $ref: "#/components/responses/MgmtError"
+        "429":
+          description: Rate limit or token quota exceeded for this project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
+        "503":
+          description: Per-project circuit open or active-job cap
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
+  /v1/core/jobs/{job_id}:
+    get:
+      tags: [jobs]
+      summary: Poll a job belonging to the caller's project
+      description: |
+        Unknown ids and other projects' jobs both return 404. A running train
+        job refreshes once from registry when the worker is not holding it.
+      operationId: getCoreJob
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+        "429":
+          description: Rate limit or token quota exceeded for this project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
+        "503":
+          description: Per-project circuit open
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
 components:
   securitySchemes:
     ApiKeyAuth:
       type: apiKey
       in: header
       name: X-API-Key
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Same secret as X-API-Key. Resolved to project_id. Not company SSO.
   responses:
     Unauthorized:
       description: Missing or invalid API key
@@ -970,6 +1089,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
+    MgmtError:
+      description: BFF error (FastAPI wraps the envelope in detail)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/MgmtError"
   schemas:
     HealthOut:
       type: object
@@ -1108,6 +1233,69 @@ components:
               type: integer
             requestId:
               type: string
+    MgmtError:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          $ref: "#/components/schemas/ErrorEnvelope"
+    CoreJobCreate:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          description: train, video, ocr, or batch_ocr (stored as ocr)
+        payload:
+          type: object
+          additionalProperties: true
+          description: URL, base64, or other JSON the executor stores under project_id
+        webhook_url:
+          type: string
+          format: uri
+        tokens:
+          type: integer
+          minimum: 1
+          description: Token cost debited from the project quota. Defaults to 1.
+        project_id:
+          type: string
+          description: Optional. Must match the API key's project or the call is rejected.
+    CoreJob:
+      type: object
+      required: [job_id, project_id, type, status, created_at, updated_at]
+      properties:
+        job_id:
+          type: string
+        project_id:
+          type: string
+        type:
+          type: string
+          enum: [train, video, ocr]
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed, cancelled]
+        payload:
+          type: object
+          additionalProperties: true
+        webhook_url:
+          type: string
+          nullable: true
+        result:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: |
+            Stub results set executor=stub and engine=null. Registry handoff sets
+            executor=registry plus upstream_job_id. This is not an OCR or video engine.
+        error:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
     FaceHealthOut:
       type: object
       required: [status, service]

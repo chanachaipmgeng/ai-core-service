@@ -84,6 +84,17 @@ export function explain(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export async function mgmtBlob(settings: ConsoleSettings, path: string): Promise<Blob> {
+  const headers = new Headers();
+  if (settings.apiKey) headers.set("X-API-Key", settings.apiKey);
+  const response = await fetch(`${mgmtBase(settings)}${path}`, { headers });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new ApiError(`mgmt ${path} → ${response.status}`, response.status, text);
+  }
+  return response.blob();
+}
+
 export async function mgmtJson<T>(settings: ConsoleSettings, path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-API-Key") && settings.apiKey) headers.set("X-API-Key", settings.apiKey);

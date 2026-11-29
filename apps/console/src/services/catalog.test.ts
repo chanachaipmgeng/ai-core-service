@@ -21,6 +21,8 @@ describe("catalog", () => {
     expect(CONSOLE_PANELS.find((p) => p.id === "projects")?.path).toBe("/projects");
     expect(CONSOLE_PANELS.some((p) => p.id === "settings")).toBe(true);
     expect(CONSOLE_PANELS.find((p) => p.id === "train")?.path).toBe("/train");
+    expect(CONSOLE_PANELS.find((p) => p.id === "media")?.path).toBe("/media");
+    expect(CONSOLE_PANELS.find((p) => p.id === "media")?.title).toBe("Datasets");
   });
 });
 

@@ -9,11 +9,11 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/vision` | **8090** | `vision-inference` — YOLO detect / batch / models |
 | `apps/registry` | **8091** | `model-registry` + train (`stub` \| `ultralytics`) + store (`mock` \| `fs` \| `s3`) |
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
-| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/{process}` proxy, async jobs, per-project limits, projects, usage, audit |
+| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/{process}` proxy, async jobs, per-project limits, projects, usage, audit, dataset/gallery images |
 
-OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.9.1).
+OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.10.0).
 
-- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**)
+- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**, Postgres ops store **012**, dataset/gallery images **013**)
 
 **Product locals stay:** IVAP / Sentinel / Portfolio keep their engines; cutover is opt-in via `AI_CORE_*_URL` flags.
 
@@ -28,7 +28,7 @@ npm install
 npm run dev          # http://localhost:8092
 ```
 
-Panels: Overview · Projects · Face · Vision · Voice / LLM · Playground · Train · Registry · Usage / GPU · Audit · Settings.  
+Panels: Overview · Projects · Face · Vision · Voice / LLM · Playground · Train · Datasets · Registry · Usage / GPU · Audit · Settings.  
 Face, Vision, and Voice / LLM labs copy cURL, Python, and JS from the form, aimed at `/v1/core/*`.  
 Extend a future process via `apps/console/src/services/catalog.ts` + panel route + mgmt proxy map.
 
@@ -49,7 +49,8 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 - `POST /v1/mgmt/projects` and `POST /v1/mgmt/projects/{id}/keys` — service key. The raw key is returned once; the store keeps sha256. Scopes are gateway, face, vision, registry  
 - `GET /v1/mgmt/usage` and `GET /v1/mgmt/audit?project_id=` — requests, tokens, average latency, and the call log  
 - `GET /v1/mgmt/gpu` — unavailable until `POST /v1/mgmt/gpu/report` (same honesty as train worker reports)  
-- `OPS_STORE_BACKEND=memory` (default, pytest), `fs`, or `postgres`. The mgmt compose file starts Postgres and sets `postgres`. That database holds projects, hashed keys, usage logs, audit logs, in-process jobs, the rate window, the spent-token counter (rebuilt from usage on startup), the circuit breaker, and GPU reports. memory and fs keep the rate window, spent tokens, and circuit breaker in the BFF process
+- `GET/POST /v1/mgmt/media` — training images (`kind=dataset`) and an ops face gallery (`kind=gallery`) for one `project_id`. Bytes use the registry artifact path. Metadata is the ops store. This is not the product gallery.
+- `OPS_STORE_BACKEND=memory` (default, pytest), `fs`, or `postgres`. The mgmt compose file starts Postgres and sets `postgres`. That database holds projects, hashed keys, usage logs, audit logs, in-process jobs, image metadata, the rate window, the spent-token counter (rebuilt from usage on startup), the circuit breaker, and GPU reports. memory and fs keep the rate window, spent tokens, and circuit breaker in the BFF process
 
 ## Quick start — registry (mock + stub train)
 

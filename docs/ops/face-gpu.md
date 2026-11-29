@@ -2,6 +2,7 @@
 
 Stateless face-inference on **:8089** (`apps/face`). Products call detect / embed /
 quality / liveness / compare; **gallery / enroll / attendance stay in product repos**.
+The Ops Console Datasets screen can store project-scoped face images. That list is not enroll, 1:N, or attendance, and the Face lab gallery stays in the browser.
 
 | Mode | Image | `FACE_ENGINE` | Device | CI? |
 |---|---|---|---|---|

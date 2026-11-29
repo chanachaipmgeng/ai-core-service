@@ -15,6 +15,7 @@ When `OPS_STORE_BACKEND=postgres`:
 - `api_keys` — sha256 `key_hash` only. The raw key is returned once and is not a column.
 - `usage_logs`
 - `audit_logs`
+- `media_images` — dataset and gallery metadata only (sha256 and storage URI). File bytes stay on the registry artifact path. No `bytea` column.
 - in-process jobs — the `jobs` table only while `JOB_QUEUE_BACKEND=memory` (one BFF worker). Redis does not also write that table.
 - `project_controls` — rate-limit window (`window_start`, `window_count`), circuit breaker (`state`, `failures`, `opened_at`), and the spent-token counter. In-flight count and the half-open probe reset on process start.
 - `gpu_reports`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. A restart keeps the last report. The host does not invent NVIDIA metrics.
@@ -34,4 +35,4 @@ When `OPS_STORE_BACKEND=memory` (pytest) or `fs`:
 
 Do: on postgres, rebuild `tokens_used` from `SUM(usage_logs.tokens)` at startup, and keep the sha256 key hash.
 
-Don't: write the raw key into `api_keys`, or add a limiter other than memory and Redis.
+Don't: write the raw key into `api_keys`, add a limiter other than memory and Redis, or store image bytes in `media_images`.

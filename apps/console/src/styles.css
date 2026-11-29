@@ -680,6 +680,14 @@ select {
   cursor: pointer;
 }
 
+.media-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
 .secret-once {
   margin-top: 0.75rem;
   padding: 0.75rem 0.85rem;

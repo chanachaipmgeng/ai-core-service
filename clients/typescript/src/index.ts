@@ -405,4 +405,35 @@ export class AiCoreClient {
     if (!res.ok) throw new Error(`opsGpu ${res.status}: ${await res.text()}`);
     return res.json();
   }
+
+  async listOpsMedia(projectId: string, kind?: "dataset" | "gallery"): Promise<Record<string, unknown>> {
+    const params = new URLSearchParams({ project_id: projectId });
+    if (kind) params.set("kind", kind);
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/media?${params}`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`listOpsMedia ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async uploadOpsMedia(
+    projectId: string,
+    kind: "dataset" | "gallery",
+    file: Blob,
+    filename: string,
+    label = "",
+  ): Promise<Record<string, unknown>> {
+    const body = new FormData();
+    body.set("projectId", projectId);
+    body.set("kind", kind);
+    body.set("label", label);
+    body.set("file", file, filename);
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/media`, {
+      method: "POST",
+      headers: { "X-API-Key": this.apiKey },
+      body,
+    });
+    if (!res.ok) throw new Error(`uploadOpsMedia ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
 }

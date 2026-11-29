@@ -1,8 +1,10 @@
 """Projects, hashed API keys, usage counters, audit rows, and GPU reports.
 
 ``OPS_STORE_BACKEND=memory`` (default) keeps this in the BFF process.
-``OPS_STORE_BACKEND=fs`` writes one JSON file. Postgres is the same method
-surface and is not implemented — it is not in compose. Do not add a second store.
+``OPS_STORE_BACKEND=fs`` writes one JSON file. ``OPS_STORE_BACKEND=postgres``
+is this same store (see ``pg_store``): projects, key hashes, usage_logs,
+audit_logs, and in-process jobs. Rate-limit counters and GPU reports stay in
+memory on every backend. Do not add a second directory.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 from app.core.keys import KeyDirectory, ProjectPolicy, valid_project_id
 from app.core.settings import Settings
@@ -37,11 +40,92 @@ REPORT_SHAPE = {
 }
 
 STORE_NOTE = (
-    "Key material is sha256 only. OPS_STORE_BACKEND=memory keeps projects, hashes, "
-    "usage, and audit in the BFF process (lost on restart). "
-    "OPS_STORE_BACKEND=fs writes that document to OPS_STORE_DIR/ops.json. "
-    "Postgres is the later swap of this same store and is not in compose."
+    "Issued keys are sha256 only; the raw secret is returned once. "
+    "OPS_STORE_BACKEND=memory keeps projects, hashes, usage, and audit in this process. "
+    "fs writes OPS_STORE_DIR/ops.json. "
+    "postgres writes projects, api_keys, usage_logs, audit_logs, and in-process jobs "
+    "to OPS_DATABASE_URL. Rate-limit counters and GPU reports stay in memory."
 )
+
+
+@runtime_checkable
+class OpsStoreSurface(Protocol):
+    """Memory, fs, and postgres share this surface. Callers must not branch on a second store."""
+
+    backend: str
+
+    def apply_policies(self, directory: KeyDirectory) -> None: ...
+
+    def project(self, project_id: str) -> dict | None: ...
+
+    def list_projects(self) -> list[dict]: ...
+
+    def create_project(self, project_id: str, name: str, rate_limit_per_min: int, token_quota: int) -> dict: ...
+
+    def update_project(
+        self,
+        project_id: str,
+        *,
+        name: str | None = None,
+        rate_limit_per_min: int | None = None,
+        token_quota: int | None = None,
+    ) -> dict | None: ...
+
+    def issue_key(self, project_id: str, name: str, scopes: list[str]) -> tuple[dict, str]: ...
+
+    def list_keys(self, project_id: str) -> list[dict]: ...
+
+    def revoke_key(self, project_id: str, key_id: str) -> dict | None: ...
+
+    def key_by_hash(self, digest: str) -> dict | None: ...
+
+    def record_call(self, event: dict) -> dict: ...
+
+    def list_audit(self, project_id: str | None, limit: int) -> list[dict]: ...
+
+    def usage(self, project_id: str | None) -> list[dict]: ...
+
+    def report_gpu(self, worker_id: str, gpu: dict | None, detail: str | None) -> dict: ...
+
+    def gpu_snapshot(self) -> dict: ...
+
+    def contains_secret(self, secret: str) -> bool: ...
+
+
+def assemble_gpu_snapshot(reported: list[dict]) -> dict:
+    """GPU reports are a live process snapshot. They are not a Postgres table."""
+    rows = [dict(row) for row in reported]
+    if not any(row["workerId"] == "local" for row in rows):
+        rows.insert(
+            0,
+            {
+                "workerId": "local",
+                "gpu": None,
+                "reportedAt": None,
+                "detail": (
+                    "No GPU reporter is attached. "
+                    "POST /v1/mgmt/gpu/report with workerId and a gpu object."
+                ),
+            },
+        )
+    available = any(_gpu_reported(row.get("gpu")) for row in rows)
+    if available:
+        detail = "At least one worker reported GPU or VRAM metrics."
+    else:
+        detail = (
+            "GPU and VRAM are unavailable on this host. "
+            "This process does not invent NVIDIA metrics. "
+            "A worker can POST /v1/mgmt/gpu/report with workerId and a gpu object "
+            "(name, utilization, memoryUsedMb, memoryTotalMb)."
+        )
+    rows.sort(key=lambda row: (row["workerId"] != "local", row["workerId"]))
+    return {
+        "available": available,
+        "detail": detail,
+        "reportPath": "/v1/mgmt/gpu/report",
+        "reportShape": REPORT_SHAPE,
+        "workers": rows,
+    }
 
 
 def _utcnow() -> str:
@@ -263,37 +347,7 @@ class OpsStore:
     def gpu_snapshot(self) -> dict:
         with self._lock:
             reported = [dict(row) for row in self._gpu.values()]
-        if not any(row["workerId"] == "local" for row in reported):
-            reported.insert(
-                0,
-                {
-                    "workerId": "local",
-                    "gpu": None,
-                    "reportedAt": None,
-                    "detail": (
-                        "No GPU reporter is attached. "
-                        "POST /v1/mgmt/gpu/report with workerId and a gpu object."
-                    ),
-                },
-            )
-        available = any(_gpu_reported(row.get("gpu")) for row in reported)
-        if available:
-            detail = "At least one worker reported GPU or VRAM metrics."
-        else:
-            detail = (
-                "GPU and VRAM are unavailable on this host. "
-                "This process does not invent NVIDIA metrics. "
-                "A worker can POST /v1/mgmt/gpu/report with workerId and a gpu object "
-                "(name, utilization, memoryUsedMb, memoryTotalMb)."
-            )
-        reported.sort(key=lambda row: (row["workerId"] != "local", row["workerId"]))
-        return {
-            "available": available,
-            "detail": detail,
-            "reportPath": "/v1/mgmt/gpu/report",
-            "reportShape": REPORT_SHAPE,
-            "workers": reported,
-        }
+        return assemble_gpu_snapshot(reported)
 
     def _load(self) -> None:
         path = self.path
@@ -371,19 +425,32 @@ def _normalize_scopes(scopes: list[str]) -> list[str]:
     return ordered
 
 
-def build_ops_store(settings: Settings) -> OpsStore:
+def postgres_selected(settings: Settings) -> bool:
+    return (settings.ops_store_backend or "memory").strip().lower() in {"postgres", "postgresql"}
+
+
+def require_database_url(settings: Settings) -> str:
+    url = (settings.ops_database_url or "").strip()
+    if not url:
+        raise RuntimeError(
+            "OPS_DATABASE_URL is required when OPS_STORE_BACKEND=postgres. "
+            "Leave OPS_STORE_BACKEND=memory for pytest."
+        )
+    return url
+
+
+def build_ops_store(settings: Settings) -> OpsStoreSurface:
     backend = (settings.ops_store_backend or "memory").strip().lower()
     if backend in _MEMORY:
         return OpsStore(path=None)
     if backend == "fs":
         root = Path(settings.ops_store_dir or "./data/ops")
         return OpsStore(path=root / "ops.json")
-    if backend in {"postgres", "postgresql"}:
-        raise RuntimeError(
-            "OPS_STORE_BACKEND=postgres is the documented swap of OpsStore and is not implemented. "
-            "Postgres is not in compose. Use memory (default) or fs."
-        )
+    if postgres_selected(settings):
+        from app.ops.pg_store import PostgresOpsStore
+
+        return PostgresOpsStore(require_database_url(settings))
     raise RuntimeError(
-        f"Unknown OPS_STORE_BACKEND={backend!r}. Use memory (default) or fs. "
-        "Postgres is the later swap of this store, not a second directory."
+        f"Unknown OPS_STORE_BACKEND={backend!r}. Use memory (default), fs, or postgres. "
+        "Postgres is this store, not a second directory."
     )

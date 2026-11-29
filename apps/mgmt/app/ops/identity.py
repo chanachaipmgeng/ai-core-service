@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from app.core.keys import KeyDirectory
-from app.ops.store import SERVICES, OpsStore
+from app.ops.store import SERVICES, OpsStoreSurface
 
 ALL_SCOPES = frozenset(SERVICES)
 
@@ -30,7 +30,7 @@ def digest_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
-def resolve_caller(raw_key: str, directory: KeyDirectory, store: OpsStore) -> Caller | None:
+def resolve_caller(raw_key: str, directory: KeyDirectory, store: OpsStoreSurface) -> Caller | None:
     """Issued hashes win. A revoked issued key does not fall through to an env key."""
     if not raw_key:
         return None

@@ -46,6 +46,9 @@ docker compose \
 | minio | **9000** / console **9001** | durable artifacts |
 | console | **8092** | Ops SPA |
 | mgmt | **8093** | BFF status, `/v1/core/*` proxy, jobs, per-project limits |
+| postgres | **5432** | mgmt overlay; projects, key hashes, usage, audit, in-process jobs |
+
+The mgmt overlay's Postgres is the ops database (dev login `ai_core` / `ai_core`). Rate-limit counters and GPU reports stay in the mgmt process.
 
 Omit GPU overlays (and MinIO) for a CPU mock stack — use only the base `docker-compose.*.yml` files without `*.gpu.yml` / `*.minio.yml`.
 

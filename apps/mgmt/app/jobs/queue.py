@@ -1,4 +1,8 @@
-"""Job queue. ``build_queue`` is the only swap point (memory or Redis, not both)."""
+"""Job queue. ``build_queue`` is the only swap point (memory or Redis, not both).
+
+When the ops store is Postgres and this backend stays memory, job rows are
+written to the jobs table and the worker still runs in the BFF process.
+"""
 
 from __future__ import annotations
 
@@ -74,8 +78,14 @@ class InProcessJobQueue:
 
 def build_queue(settings: Settings) -> JobQueue:
     """Memory unless JOB_QUEUE_BACKEND=redis. Do not add a second broker."""
+    from app.ops.store import postgres_selected, require_database_url
+
     backend = (settings.job_queue_backend or "memory").strip().lower()
     if backend in {"memory", "inmemory", "in-process", "inprocess", "local"}:
+        if postgres_selected(settings):
+            from app.jobs.pg_queue import PostgresJobQueue
+
+            return PostgresJobQueue(require_database_url(settings))
         return InProcessJobQueue()
     if backend == "redis":
         from app.jobs.redis_queue import RedisJobQueue

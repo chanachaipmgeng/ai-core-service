@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.9.0
+  version: 0.9.1
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -14,7 +14,9 @@ info:
     hashed API keys, usage, audit, and a GPU report.
     X-API-Key or Bearer resolves to project_id. Issued keys are stored as sha256 only;
     the raw key is returned once from POST /v1/mgmt/projects/{projectId}/keys.
-    Ops store is memory (default) or fs. Postgres is that same store and is not in compose.
+    Ops store is memory (default, pytest), fs, or postgres. Compose starts Postgres for mgmt:
+    projects, hashed keys, usage_logs, audit logs, and in-process jobs.
+    Rate-limit counters and GPU reports stay in memory. No vector DB.
     GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. No Triton, OCR, RAG, or galleries.
     Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
@@ -2311,6 +2313,9 @@ components:
         source:
           type: string
           enum: [store, env]
+        status:
+          type: string
+          description: Project row status. Postgres stores this column. memory and env rows are active.
     OpsProjectCreate:
       type: object
       required: [projectId]
@@ -2348,10 +2353,10 @@ components:
             $ref: "#/components/schemas/OpsProject"
         store:
           type: string
-          enum: [memory, fs]
+          enum: [memory, fs, postgres]
         note:
           type: string
-          description: memory/fs persistence and the Postgres swap
+          description: memory, fs, or postgres persistence. Rate-limit counters and GPU reports stay in memory.
     OpsKey:
       type: object
       required: [projectId, keyHash, scopes]
@@ -2377,6 +2382,13 @@ components:
           type: ["string", "null"]
         revokedAt:
           type: ["string", "null"]
+        rateLimit:
+          type: integer
+          description: Copied from the project when the key is issued. The live limiter still uses the project quota.
+        expiresAt:
+          type: ["string", "null"]
+          format: date-time
+          description: Unused until set. A past timestamp is treated as revoked. The raw key is never stored.
         source:
           type: string
           enum: [store, env]

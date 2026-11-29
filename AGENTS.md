@@ -13,7 +13,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
 | `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, per-project limits, projects/keys/usage/audit) |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.9.0) |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.9.1) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
 | `deploy/` | Dockerfiles + compose |
@@ -24,7 +24,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   or tenant RBAC here
 - YOLO / object detect belongs only in `apps/vision` — never in gateway or face images
 - Gateway, face, vision, and registry auth is service `X-API-Key` only. The BFF accepts that key or `Authorization: Bearer` and binds it to `project_id` (hashes only; an issued raw key is returned once). `X-Tenant-Id` is log-only, not RBAC
-- Ops store: `OPS_STORE_BACKEND=memory|fs` (projects, key hashes, usage, audit, GPU reports). Postgres is that store's later swap and is not in compose. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
+- Ops store: `OPS_STORE_BACKEND=memory|fs|postgres` (projects, key hashes, usage_logs, audit logs; in-process jobs when postgres). memory is the pytest default. Compose runs Postgres for mgmt. Rate-limit counters and GPU reports stay in memory. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
 - Registry: `REGISTRY_BACKEND=mock|fs|s3`; train: `TRAIN_BACKEND=stub|ultralytics`
 - CI uses mock/stub — no CUDA, boto3, or ultralytics required for pytest
 - Face prod GPU: `deploy/Dockerfile.face.gpu` + `docker-compose.face.gpu.yml` (see `docs/ops/face-gpu.md`);

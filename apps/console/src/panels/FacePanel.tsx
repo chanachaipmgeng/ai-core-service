@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CameraCapture } from "../components/CameraCapture";
+import { CopyCode } from "../components/CopyCode";
 import { LabHistory } from "../components/LabHistory";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch } from "../services/api";
 import { rememberLab } from "../services/history";
+import { snippetOrigin, type SnippetCall } from "../services/snippets";
 import { useSettings } from "../state/SettingsContext";
 
 type FaceBBox = { x: number; y: number; width: number; height: number; score: number };
@@ -39,6 +41,7 @@ export function FacePanel() {
   galleryRef.current = gallery;
   const [preview, setPreview] = useState<string | null>(null);
   const [threshold, setThreshold] = useState(0.4);
+  const [angle, setAngle] = useState("FRONT");
   const [liveFrames, setLiveFrames] = useState<File[]>([]);
   const [lastFrame, setLastFrame] = useState<File | null>(null);
   const [qualityView, setQualityView] = useState<Record<string, unknown> | null>(null);
@@ -191,7 +194,7 @@ export function FacePanel() {
     setPreview(previewUrl);
     try {
       await detectOnly(file);
-      const text = await postMultipart("/v1/vision/face/quality", file, { angle: "FRONT" });
+      const text = await postMultipart("/v1/vision/face/quality", file, { angle: angle.trim() || "FRONT" });
       const json = JSON.parse(text) as Record<string, unknown>;
       setQualityView(json);
       setOut(text);
@@ -283,6 +286,12 @@ export function FacePanel() {
             <div className="field">
               <label>Display name</label>
               <input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+            </div>
+          ) : null}
+          {mode === "tools" ? (
+            <div className="field">
+              <label htmlFor="face-angle">Quality angle</label>
+              <input id="face-angle" value={angle} onChange={(event) => setAngle(event.target.value)} disabled={busy} />
             </div>
           ) : null}
           {mode === "scan" ? (
@@ -426,9 +435,87 @@ export function FacePanel() {
         <h2>Response</h2>
         <div className="pre">{out || "—"}</div>
       </div>
+      <CopyCode hint={faceHint(mode, name)} calls={faceCalls(snippetOrigin(settings.mgmtUrl), mode, threshold, angle, liveFrames.length)} />
       <LabHistory lab="face" tick={tick} />
     </>
   );
+}
+
+function faceHint(mode: "scan" | "enroll" | "tools", name: string): string {
+  if (mode === "enroll") {
+    return `Display name “${name || "Unnamed"}” stays in this browser. The samples call /v1/core/face with the embed parameters.`;
+  }
+  if (mode === "tools") {
+    return "Samples use the quality angle and the number of liveness frames currently captured (at least two).";
+  }
+  return "Compare uses the match threshold on this form. Replace the placeholder embeddings with vectors from embed.";
+}
+
+function faceCalls(
+  origin: string,
+  mode: "scan" | "enroll" | "tools",
+  threshold: number,
+  angle: string,
+  frames: number,
+): SnippetCall[] {
+  const file = { name: "file", value: "face.jpg", file: true as const };
+  const detect: SnippetCall = {
+    id: "detect",
+    label: "Detect",
+    origin,
+    process: "face",
+    method: "POST",
+    path: "/v1/vision/face/detect",
+    form: [file],
+  };
+  const embed: SnippetCall = {
+    id: "embed",
+    label: "Embed",
+    origin,
+    process: "face",
+    method: "POST",
+    path: "/v1/vision/face/embed",
+    form: [file, { name: "maxFaces", value: "1" }],
+  };
+  const quality: SnippetCall = {
+    id: "quality",
+    label: "Quality",
+    origin,
+    process: "face",
+    method: "POST",
+    path: "/v1/vision/face/quality",
+    form: [file, { name: "angle", value: angle.trim() || "FRONT" }],
+  };
+  const frameCount = Math.max(frames, 2);
+  const liveness: SnippetCall = {
+    id: "liveness",
+    label: "Liveness",
+    origin,
+    process: "face",
+    method: "POST",
+    path: "/v1/vision/face/liveness",
+    form: Array.from({ length: frameCount }, (_, index) => ({
+      name: "files",
+      value: `frame-${index}.jpg`,
+      file: true,
+    })),
+  };
+  const compare: SnippetCall = {
+    id: "compare",
+    label: "Compare",
+    origin,
+    process: "face",
+    method: "POST",
+    path: "/v1/vision/face/compare",
+    json: { embeddingA: [0.1, 0.2], embeddingB: [0.1, 0.2], threshold },
+  };
+  const order =
+    mode === "scan"
+      ? [compare, detect, embed]
+      : mode === "enroll"
+        ? [embed, detect]
+        : [quality, liveness, detect];
+  return order;
 }
 
 function ScoreGrid({ title, body }: { title: string; body: Record<string, unknown> }) {

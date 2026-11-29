@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
+import { CopyCode } from "../components/CopyCode";
 import { LabHistory } from "../components/LabHistory";
 import { MicRecorder } from "../components/MicRecorder";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { rememberLab } from "../services/history";
+import { snippetOrigin, type SnippetCall } from "../services/snippets";
 import { useSettings } from "../state/SettingsContext";
 
 type Turn = { role: "user" | "assistant"; text: string; at: number };
@@ -374,7 +376,69 @@ export function GatewayPanel() {
         <h2>Last raw response</h2>
         <div className="pre">{out || "—"}</div>
       </div>
+      <CopyCode
+        hint="Samples call /v1/core/gateway with the prompt, locale, and embedding text currently in the form."
+        calls={gatewayCalls(snippetOrigin(settings.mgmtUrl), prompt, embedText, locale)}
+      />
       <LabHistory lab="gateway" tick={tick} />
     </>
   );
+}
+
+function gatewayCalls(origin: string, prompt: string, embedText: string, locale: "en" | "th"): SnippetCall[] {
+  const llm = {
+    messages: [{ role: "user", content: prompt }],
+    mode: "light",
+    maxOutputTokens: 256,
+  };
+  return [
+    {
+      id: "generate",
+      label: "Generate",
+      origin,
+      process: "gateway",
+      method: "POST",
+      path: "/v1/llm/generate",
+      json: llm,
+    },
+    {
+      id: "stream",
+      label: "Stream",
+      origin,
+      process: "gateway",
+      method: "POST",
+      path: "/v1/llm/stream",
+      json: llm,
+    },
+    {
+      id: "embed",
+      label: "Embeddings",
+      origin,
+      process: "gateway",
+      method: "POST",
+      path: "/v1/embeddings",
+      json: { texts: [embedText], taskType: "RETRIEVAL_QUERY" },
+    },
+    {
+      id: "tts",
+      label: "TTS",
+      origin,
+      process: "gateway",
+      method: "POST",
+      path: "/v1/tts",
+      json: { text: prompt, locale },
+    },
+    {
+      id: "stt",
+      label: "STT",
+      origin,
+      process: "gateway",
+      method: "POST",
+      path: "/v1/stt",
+      form: [
+        { name: "file", value: "speech.webm", file: true },
+        { name: "provider", value: "auto" },
+      ],
+    },
+  ];
 }

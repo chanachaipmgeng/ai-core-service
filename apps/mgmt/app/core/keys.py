@@ -61,6 +61,17 @@ class KeyDirectory:
             },
         }
 
+    def hashes_for(self, project_id: str) -> list[str]:
+        return sorted(digest for digest, pid in self._by_hash.items() if pid == project_id)
+
+    def upsert_policy(self, policy: ProjectPolicy) -> None:
+        """Replace limits for a project. Issued keys are not stored here."""
+        if not _PROJECT_ID.match(policy.project_id):
+            raise ValueError(f"Invalid project_id {policy.project_id!r}")
+        if policy.rate_limit_per_min < 1 or policy.token_quota < 1:
+            raise ValueError(f"Limits for project {policy.project_id} must be >= 1")
+        self._policies[policy.project_id] = policy
+
     def bind(self, raw_key: str, policy: ProjectPolicy) -> None:
         secret = raw_key.strip()
         if not secret:
@@ -105,6 +116,10 @@ class KeyDirectory:
         for raw in sorted(settings.api_keys()):
             directory.bind(raw, service_policy)
         return directory
+
+
+def valid_project_id(value: str) -> bool:
+    return bool(_PROJECT_ID.match(value))
 
 
 def _optional_int(value: object, default: int) -> int:

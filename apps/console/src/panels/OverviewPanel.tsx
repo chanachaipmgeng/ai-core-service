@@ -26,6 +26,21 @@ const LIVE_LABS = [
     title: "Train lab",
     blurb: "Create / poll / cancel model training jobs",
   },
+  {
+    to: "/projects",
+    title: "Projects",
+    blurb: "Issue a scoped key. The raw secret is shown once.",
+  },
+  {
+    to: "/usage",
+    title: "Usage / GPU",
+    blurb: "Requests, tokens, latency, and reported VRAM",
+  },
+  {
+    to: "/audit",
+    title: "Audit",
+    blurb: "Request logs filtered by project",
+  },
 ] as const;
 
 export function OverviewPanel() {

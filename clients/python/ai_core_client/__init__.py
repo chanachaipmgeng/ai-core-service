@@ -17,11 +17,13 @@ class AiCoreClient:
         face_base_url: str | None = None,
         vision_base_url: str | None = None,
         registry_base_url: str | None = None,
+        mgmt_base_url: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.face_base_url = (face_base_url or base_url).rstrip("/")
         self.vision_base_url = (vision_base_url or base_url).rstrip("/")
         self.registry_base_url = (registry_base_url or base_url).rstrip("/")
+        self.mgmt_base_url = (mgmt_base_url or base_url).rstrip("/")
         self.api_key = api_key
         self._client = httpx.Client(timeout=timeout, headers={"X-API-Key": api_key})
 
@@ -335,6 +337,44 @@ class AiCoreClient:
             .json()
         )
 
+    def list_ops_projects(self) -> dict[str, Any]:
+        return self._client.get(f"{self.mgmt_base_url}/v1/mgmt/projects").raise_for_status().json()
+
+    def create_ops_project(self, body: dict[str, Any]) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.mgmt_base_url}/v1/mgmt/projects", json=body).raise_for_status().json()
+        )
+
+    def issue_ops_key(self, project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.mgmt_base_url}/v1/mgmt/projects/{project_id}/keys", json=body)
+            .raise_for_status()
+            .json()
+        )
+
+    def revoke_ops_key(self, project_id: str, key_id: str) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.mgmt_base_url}/v1/mgmt/projects/{project_id}/keys/{key_id}/revoke")
+            .raise_for_status()
+            .json()
+        )
+
+    def ops_usage(self, project_id: str | None = None) -> dict[str, Any]:
+        params = {"project_id": project_id} if project_id else None
+        return self._client.get(f"{self.mgmt_base_url}/v1/mgmt/usage", params=params).raise_for_status().json()
+
+    def ops_audit(self, project_id: str | None = None, limit: int = 100) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if project_id:
+            params["project_id"] = project_id
+        return self._client.get(f"{self.mgmt_base_url}/v1/mgmt/audit", params=params).raise_for_status().json()
+
+    def ops_gpu(self) -> dict[str, Any]:
+        return self._client.get(f"{self.mgmt_base_url}/v1/mgmt/gpu").raise_for_status().json()
+
+    def report_ops_gpu(self, body: dict[str, Any]) -> dict[str, Any]:
+        return self._client.post(f"{self.mgmt_base_url}/v1/mgmt/gpu/report", json=body).raise_for_status().json()
+
 
 class AsyncAiCoreClient:
     def __init__(
@@ -346,11 +386,13 @@ class AsyncAiCoreClient:
         face_base_url: str | None = None,
         vision_base_url: str | None = None,
         registry_base_url: str | None = None,
+        mgmt_base_url: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.face_base_url = (face_base_url or base_url).rstrip("/")
         self.vision_base_url = (vision_base_url or base_url).rstrip("/")
         self.registry_base_url = (registry_base_url or base_url).rstrip("/")
+        self.mgmt_base_url = (mgmt_base_url or base_url).rstrip("/")
         self._client = httpx.AsyncClient(timeout=timeout, headers={"X-API-Key": api_key})
 
     async def aclose(self) -> None:
@@ -456,5 +498,51 @@ class AsyncAiCoreClient:
         if lab:
             params["lab"] = lab
         resp = await self._client.get(f"{self.registry_base_url}/v1/ops/history", params=params)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def list_ops_projects(self) -> dict[str, Any]:
+        resp = await self._client.get(f"{self.mgmt_base_url}/v1/mgmt/projects")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def create_ops_project(self, body: dict[str, Any]) -> dict[str, Any]:
+        resp = await self._client.post(f"{self.mgmt_base_url}/v1/mgmt/projects", json=body)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def issue_ops_key(self, project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        resp = await self._client.post(f"{self.mgmt_base_url}/v1/mgmt/projects/{project_id}/keys", json=body)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def revoke_ops_key(self, project_id: str, key_id: str) -> dict[str, Any]:
+        resp = await self._client.post(
+            f"{self.mgmt_base_url}/v1/mgmt/projects/{project_id}/keys/{key_id}/revoke"
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def ops_usage(self, project_id: str | None = None) -> dict[str, Any]:
+        params = {"project_id": project_id} if project_id else None
+        resp = await self._client.get(f"{self.mgmt_base_url}/v1/mgmt/usage", params=params)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def ops_audit(self, project_id: str | None = None, limit: int = 100) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if project_id:
+            params["project_id"] = project_id
+        resp = await self._client.get(f"{self.mgmt_base_url}/v1/mgmt/audit", params=params)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def ops_gpu(self) -> dict[str, Any]:
+        resp = await self._client.get(f"{self.mgmt_base_url}/v1/mgmt/gpu")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def report_ops_gpu(self, body: dict[str, Any]) -> dict[str, Any]:
+        resp = await self._client.post(f"{self.mgmt_base_url}/v1/mgmt/gpu/report", json=body)
         resp.raise_for_status()
         return resp.json()

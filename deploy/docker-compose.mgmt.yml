@@ -20,6 +20,9 @@ services:
       JOB_TRAIN_EXECUTOR: ${JOB_TRAIN_EXECUTOR:-registry}
       SERVICE_PROJECT_ID: ${SERVICE_PROJECT_ID:-service}
       # PROJECT_API_KEYS: '[{"project_id":"demo","key":"...","rate_limit_per_min":60,"token_quota":100000}]'
+      # memory (default) or fs. Postgres is the same OpsStore and is not in this compose file.
+      OPS_STORE_BACKEND: ${OPS_STORE_BACKEND:-memory}
+      OPS_STORE_DIR: ${OPS_STORE_DIR:-/tmp/ai-core-ops}
       GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:8088}
       FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
       VISION_URL: ${VISION_URL:-http://host.docker.internal:8090}

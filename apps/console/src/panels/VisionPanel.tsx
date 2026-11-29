@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import { CameraCapture } from "../components/CameraCapture";
+import { CopyCode } from "../components/CopyCode";
 import { LabHistory } from "../components/LabHistory";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { rememberLab } from "../services/history";
+import { snippetOrigin, type SnippetCall } from "../services/snippets";
 import { useSettings } from "../state/SettingsContext";
 
 type Det = { bbox: number[]; confidence: number; label: string; classId: number };
@@ -16,6 +18,8 @@ export function VisionPanel() {
   const imgRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [modelId, setModelId] = useState("yolov8n");
+  const [confidence, setConfidence] = useState(0.5);
   const [tick, setTick] = useState(0);
 
   async function listModels() {
@@ -65,6 +69,8 @@ export function VisionPanel() {
     try {
       const form = new FormData();
       form.append("file", file, file.name);
+      if (modelId.trim()) form.append("modelId", modelId.trim());
+      form.append("confidence", String(confidence));
       const res = await apiFetch(settings, "vision", "/v1/vision/detect", { method: "POST", body: form });
       const text = await res.text();
       if (!res.ok) throw new ApiError(`detect ${res.status}`, res.status, text);
@@ -107,6 +113,23 @@ export function VisionPanel() {
       <div className="grid cols-2">
         <div className="card">
           <h2>Capture / upload</h2>
+          <div className="field">
+            <label htmlFor="vision-model">Model id</label>
+            <input id="vision-model" value={modelId} onChange={(event) => setModelId(event.target.value)} disabled={busy} />
+          </div>
+          <div className="field">
+            <label htmlFor="vision-conf">Confidence ({confidence.toFixed(2)})</label>
+            <input
+              id="vision-conf"
+              type="number"
+              min={0}
+              max={1}
+              step={0.05}
+              value={confidence}
+              onChange={(event) => setConfidence(Number(event.target.value))}
+              disabled={busy}
+            />
+          </div>
           <CameraCapture
             disabled={busy}
             facingMode="environment"
@@ -162,7 +185,36 @@ export function VisionPanel() {
         <h2>Response</h2>
         <div className="pre">{out || "—"}</div>
       </div>
+      <CopyCode
+        hint="Samples call /v1/core/vision with the model id and confidence currently in the form."
+        calls={visionCalls(snippetOrigin(settings.mgmtUrl), modelId, confidence)}
+      />
       <LabHistory lab="vision" tick={tick} />
     </>
   );
+}
+
+function visionCalls(origin: string, modelId: string, confidence: number): SnippetCall[] {
+  const form: SnippetCall["form"] = [{ name: "file", value: "frame.jpg", file: true }];
+  if (modelId.trim()) form.push({ name: "modelId", value: modelId.trim() });
+  if (Number.isFinite(confidence)) form.push({ name: "confidence", value: String(confidence) });
+  return [
+    {
+      id: "detect",
+      label: "Detect",
+      origin,
+      process: "vision",
+      method: "POST",
+      path: "/v1/vision/detect",
+      form,
+    },
+    {
+      id: "models",
+      label: "List models",
+      origin,
+      process: "vision",
+      method: "GET",
+      path: "/v1/vision/models",
+    },
+  ];
 }

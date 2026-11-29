@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.8.0
+  version: 0.9.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -10,8 +10,12 @@ info:
     history + train worker status on :8091, Ops Console on :8092.
     Mgmt BFF on :8093 is the door: `/v1/core/{gateway,face,vision,registry}/*` proxy,
     `POST/GET /v1/core/jobs` (train handoff, video and batch OCR tracked by a stub),
-    and per-project rate limit, token quota, and circuit breaker.
-    X-API-Key or Bearer resolves to project_id. Keys are stored as hashes.
+    per-project rate limit, token quota, and circuit breaker, plus ops projects,
+    hashed API keys, usage, audit, and a GPU report.
+    X-API-Key or Bearer resolves to project_id. Issued keys are stored as sha256 only;
+    the raw key is returned once from POST /v1/mgmt/projects/{projectId}/keys.
+    Ops store is memory (default) or fs. Postgres is that same store and is not in compose.
+    GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. No Triton, OCR, RAG, or galleries.
     Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
     Triton, vLLM, OCR, RAG, stream, and guardrails engines are not part of this contract.
@@ -43,6 +47,7 @@ tags:
   - name: train
   - name: ops
   - name: jobs
+  - name: mgmt
 paths:
   /health:
     get:
@@ -1066,6 +1071,260 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MgmtError"
+  /v1/mgmt/projects:
+    get:
+      tags: [mgmt]
+      summary: List projects and the limits the door enforces
+      description: |
+        Service X-API-Key only (CORE_API_KEYS). Store projects are created here.
+        Environment projects come from CORE_API_KEYS / PROJECT_API_KEYS and are read-only.
+        The note describes the memory/fs store and the Postgres swap.
+      operationId: listOpsProjects
+      servers:
+        - url: http://localhost:8093
+      responses:
+        "200":
+          description: Projects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsProjectList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [mgmt]
+      summary: Create a project with rate limit and token budget
+      operationId: createOpsProject
+      servers:
+        - url: http://localhost:8093
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpsProjectCreate"
+      responses:
+        "201":
+          description: Created project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsProject"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Error"
+  /v1/mgmt/projects/{projectId}:
+    patch:
+      tags: [mgmt]
+      summary: Update a store project's name, rate limit, or token budget
+      operationId: patchOpsProject
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpsProjectPatch"
+      responses:
+        "200":
+          description: Updated project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsProject"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Environment project cannot be edited here
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /v1/mgmt/projects/{projectId}/keys:
+    get:
+      tags: [mgmt]
+      summary: List key hashes and scopes. Never returns the raw key.
+      operationId: listOpsKeys
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsKeyList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [mgmt]
+      summary: Issue a key. The raw secret is in this response only.
+      description: |
+        The store keeps sha256(key), a short prefix, and the service scopes
+        (gateway, face, vision, registry). Train jobs require registry.
+        Video and batch OCR jobs are stubs and are not a scope.
+      operationId: issueOpsKey
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpsKeyCreate"
+      responses:
+        "201":
+          description: Issued key, including the raw secret once
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsKeyIssued"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /v1/mgmt/projects/{projectId}/keys/{keyId}/revoke:
+    post:
+      tags: [mgmt]
+      summary: Revoke an issued key
+      operationId: revokeOpsKey
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revoked key record (hash only)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/mgmt/usage:
+    get:
+      tags: [mgmt]
+      summary: Requests, tokens, and average latency per project
+      operationId: getOpsUsage
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Usage rows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsUsageList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/mgmt/audit:
+    get:
+      tags: [mgmt]
+      summary: API call log filterable by project_id
+      description: |
+        Rows are /v1/core/* calls: method, path, status, input preview, output preview, and error.
+        Retained in the ops store (capped). Usage counters are separate running totals.
+      operationId: listOpsAudit
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Audit rows, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsAuditList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/mgmt/gpu:
+    get:
+      tags: [mgmt]
+      summary: GPU and VRAM. Unavailable until a worker reports.
+      description: |
+        `available` is false on hosts with no reporter, including CI.
+        `reportShape` is the body a worker posts to /v1/mgmt/gpu/report.
+        This process does not invent NVIDIA metrics.
+      operationId: getOpsGpu
+      servers:
+        - url: http://localhost:8093
+      responses:
+        "200":
+          description: GPU snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsGpuSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/mgmt/gpu/report:
+    post:
+      tags: [mgmt]
+      summary: Worker heartbeat with optional GPU and VRAM
+      operationId: reportOpsGpu
+      servers:
+        - url: http://localhost:8093
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpsGpuReport"
+      responses:
+        "200":
+          description: Stored report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsGpuWorker"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -1076,6 +1335,13 @@ components:
       type: http
       scheme: bearer
       description: Same secret as X-API-Key. Resolved to project_id. Not company SSO.
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
   responses:
     Unauthorized:
       description: Missing or invalid API key
@@ -2025,3 +2291,228 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PlaygroundEvent"
+    OpsProject:
+      type: object
+      required: [projectId, name, rateLimitPerMin, tokenQuota, source]
+      properties:
+        projectId:
+          type: string
+        name:
+          type: string
+        rateLimitPerMin:
+          type: integer
+          minimum: 1
+        tokenQuota:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: ["string", "null"]
+          format: date-time
+        source:
+          type: string
+          enum: [store, env]
+    OpsProjectCreate:
+      type: object
+      required: [projectId]
+      properties:
+        projectId:
+          type: string
+        name:
+          type: string
+        rateLimitPerMin:
+          type: integer
+          minimum: 1
+          default: 600
+        tokenQuota:
+          type: integer
+          minimum: 1
+          default: 1000000
+    OpsProjectPatch:
+      type: object
+      properties:
+        name:
+          type: string
+        rateLimitPerMin:
+          type: integer
+          minimum: 1
+        tokenQuota:
+          type: integer
+          minimum: 1
+    OpsProjectList:
+      type: object
+      required: [items, store, note]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpsProject"
+        store:
+          type: string
+          enum: [memory, fs]
+        note:
+          type: string
+          description: memory/fs persistence and the Postgres swap
+    OpsKey:
+      type: object
+      required: [projectId, keyHash, scopes]
+      properties:
+        keyId:
+          type: ["string", "null"]
+        projectId:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: ["string", "null"]
+          description: First characters of the raw key, not the secret
+        keyHash:
+          type: string
+          description: sha256 of the raw key
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [gateway, face, vision, registry]
+        createdAt:
+          type: ["string", "null"]
+        revokedAt:
+          type: ["string", "null"]
+        source:
+          type: string
+          enum: [store, env]
+    OpsKeyIssued:
+      allOf:
+        - $ref: "#/components/schemas/OpsKey"
+        - type: object
+          required: [key, shownOnce]
+          properties:
+            key:
+              type: string
+              description: Raw secret. Returned only from the issue call.
+            shownOnce:
+              type: boolean
+    OpsKeyCreate:
+      type: object
+      required: [scopes]
+      properties:
+        name:
+          type: string
+        scopes:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [gateway, face, vision, registry]
+    OpsKeyList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpsKey"
+    OpsUsageRow:
+      type: object
+      required: [projectId, requests, tokens, avgLatencyMs, errors]
+      properties:
+        projectId:
+          type: string
+        requests:
+          type: integer
+        tokens:
+          type: integer
+        avgLatencyMs:
+          type: number
+        errors:
+          type: integer
+    OpsUsageList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpsUsageRow"
+        note:
+          type: string
+    OpsAuditEvent:
+      type: object
+      required: [id, projectId, method, path, status, createdAt]
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        keyId:
+          type: ["string", "null"]
+        method:
+          type: string
+        path:
+          type: string
+        status:
+          type: integer
+        latencyMs:
+          type: integer
+        tokens:
+          type: integer
+        input:
+          type: string
+        output:
+          type: string
+        error:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+    OpsAuditList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpsAuditEvent"
+    OpsGpuWorker:
+      type: object
+      required: [workerId]
+      properties:
+        workerId:
+          type: string
+        gpu:
+          oneOf:
+            - $ref: "#/components/schemas/GpuStatus"
+            - type: "null"
+        reportedAt:
+          type: ["string", "null"]
+          format: date-time
+        detail:
+          type: ["string", "null"]
+    OpsGpuReport:
+      type: object
+      required: [workerId]
+      properties:
+        workerId:
+          type: string
+        gpu:
+          $ref: "#/components/schemas/GpuStatus"
+        detail:
+          type: string
+    OpsGpuSnapshot:
+      type: object
+      required: [available, detail, reportPath, reportShape, workers]
+      properties:
+        available:
+          type: boolean
+          description: True only when a report included GPU or VRAM fields
+        detail:
+          type: string
+        reportPath:
+          type: string
+        reportShape:
+          type: object
+          description: Example body a worker posts. Not a live reading.
+          additionalProperties: true
+        workers:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpsGpuWorker"

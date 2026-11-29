@@ -1,15 +1,16 @@
-"""AI Core management BFF — status, proxy, async jobs, and per-project limits."""
+"""AI Core management BFF — status, proxy, async jobs, per-project limits, ops store."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import health, jobs, mgmt, proxy
+from app.api.v1 import health, jobs, mgmt, ops, proxy
 from app.core.controls import build_controls
 from app.core.guard import (
     TokenCostError,
@@ -25,6 +26,9 @@ from app.core.settings import get_settings
 from app.jobs.executor import build_executor
 from app.jobs.queue import build_queue
 from app.jobs.worker import run_worker
+from app.ops.identity import required_scope, resolve_caller, submitted_job_type
+from app.ops.preview import clip_bytes, error_text, input_preview, materialize
+from app.ops.store import OpsStore, build_ops_store
 
 _MEMORY_BACKENDS = {"memory", "inmemory", "in-memory", "in-process", "inprocess", "local"}
 
@@ -33,7 +37,10 @@ _MEMORY_BACKENDS = {"memory", "inmemory", "in-memory", "in-process", "inprocess"
 async def lifespan(app: FastAPI):
     settings = get_settings()
     keys = KeyDirectory.from_settings(settings)
+    store = build_ops_store(settings)
+    store.apply_policies(keys)
     app.state.keys = keys
+    app.state.ops = store
     app.state.controls = build_controls(settings, keys)
     app.state.queue = build_queue(settings)
     app.state.executor = build_executor(settings)
@@ -57,8 +64,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AI Core Management",
-    version="0.8.0",
-    description="Ops Console BFF: status, reverse proxy, async jobs, per-project limits",
+    version="0.9.0",
+    description="Ops Console BFF: status, reverse proxy, async jobs, per-project limits, projects and audit",
     lifespan=lifespan,
 )
 
@@ -80,27 +87,50 @@ async def core_guard(request: Request, call_next):
     raw_key = presented_key(request)
     if not raw_key:
         return error_response("unauthorized", "Invalid or missing X-API-Key", 401, request_id)
-    resolved = keys.resolve(raw_key)
-    if resolved is None:
+    ops_store = getattr(request.app.state, "ops", None)
+    if not isinstance(ops_store, OpsStore):
+        return error_response("misconfigured", "Ops store is not ready", 503, request_id)
+    caller = resolve_caller(raw_key, keys, ops_store)
+    if caller is None:
         return error_response("unauthorized", "Invalid or missing X-API-Key", 401, request_id)
-    project_id, _policy = resolved
+    project_id = caller.project_id
     request.state.project_id = project_id
+    request.state.key_id = caller.key_id
+    started = time.perf_counter()
+    raw_body = await request.body()
+    request.state.audit_input = input_preview(request, raw_body)
 
     try:
         token_cost = await resolve_token_cost(request, get_settings().default_token_cost)
     except TokenCostError as exc:
-        return error_response("bad_request", str(exc), 400, request_id)
+        response = error_response("bad_request", str(exc), 400, request_id)
+        _audit(request, ops_store, response, started, tokens=0)
+        return response
+
+    job_type = await submitted_job_type(request)
+    scope = required_scope(request.url.path, request.method, job_type)
+    if scope is not None and scope not in caller.scopes:
+        response = error_response(
+            "forbidden",
+            f"Key is not scoped to {scope}",
+            403,
+            request_id,
+        )
+        _audit(request, ops_store, response, started, tokens=0)
+        return response
 
     observe = is_upstream_call(request.url.path)
     decision = await controls.admit(project_id, token_cost, observe=observe)
     if not decision.allowed:
-        return error_response(
+        response = error_response(
             decision.code or "forbidden",
             decision.message or "Request denied",
             decision.status,
             request_id,
             retry_after=decision.retry_after,
         )
+        _audit(request, ops_store, response, started, tokens=0)
+        return response
 
     ok = False
     try:
@@ -111,6 +141,8 @@ async def core_guard(request: Request, call_next):
             response.headers["X-Quota-Remaining"] = str(decision.remaining_quota)
         if decision.remaining_rate is not None:
             response.headers["X-RateLimit-Remaining"] = str(decision.remaining_rate)
+        _raw, response = await materialize(response)
+        _audit(request, ops_store, response, started, tokens=token_cost)
         return response
     finally:
         await controls.finish(project_id, ok=ok, observe=observe)
@@ -125,8 +157,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+def _audit(request: Request, store: OpsStore, response, started: float, *, tokens: int) -> None:
+    project_id = getattr(request.state, "project_id", None)
+    if not project_id:
+        return
+    raw = getattr(response, "body", b"") or b""
+    if not isinstance(raw, (bytes, bytearray)):
+        raw = bytes(raw)
+    output = clip_bytes(bytes(raw))
+    store.record_call(
+        {
+            "projectId": project_id,
+            "keyId": getattr(request.state, "key_id", None),
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "latencyMs": max(0, int((time.perf_counter() - started) * 1000)),
+            "tokens": tokens,
+            "input": getattr(request.state, "audit_input", "") or "",
+            "output": output,
+            "error": error_text(response.status_code, output),
+        }
+    )
+
+
 app.include_router(health.router)
 app.include_router(mgmt.router)
+app.include_router(ops.router)
 app.include_router(jobs.router)
 app.include_router(proxy.router)
 

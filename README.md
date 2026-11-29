@@ -28,8 +28,8 @@ npm install
 npm run dev          # http://localhost:8092
 ```
 
-Panels: Overview · Projects · Face · Vision · Voice / LLM · Playground · Train · Datasets · Registry · Usage / GPU · Audit · Settings.  
-Face, Vision, and Voice / LLM labs copy cURL, Python, and JS from the form, aimed at `/v1/core/*`.  
+Panels: Overview · Projects · Face · Vision · Voice / LLM · Playground · Train · Datasets · Registry · Jobs · OCR · RAG · Streams · Guardrails · Adapters · Usage / GPU · Audit · Settings.  
+Face, Vision, Voice / LLM, and the BFF screens copy cURL, Python, and JS from the form, aimed at `/v1/core/*`.  
 Extend a future process via `apps/console/src/services/catalog.ts` + panel route + mgmt proxy map.
 
 ## Management BFF

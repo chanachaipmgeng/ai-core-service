@@ -105,6 +105,21 @@ export async function mgmtBlob(settings: ConsoleSettings, path: string): Promise
   return response.blob();
 }
 
+/** Raw exchange for routes whose body may be an upstream error or non-JSON. */
+export async function mgmtExchange(
+  settings: ConsoleSettings,
+  path: string,
+  init: RequestInit = {},
+): Promise<{ ok: boolean; status: number; text: string }> {
+  const headers = new Headers(init.headers || {});
+  if (!headers.has("X-API-Key") && settings.apiKey) headers.set("X-API-Key", settings.apiKey);
+  if (init.body && !headers.has("Content-Type") && typeof init.body === "string") {
+    headers.set("Content-Type", "application/json");
+  }
+  const response = await fetch(`${mgmtBase(settings)}${path}`, { ...init, headers });
+  return { ok: response.ok, status: response.status, text: await response.text() };
+}
+
 export async function mgmtJson<T>(settings: ConsoleSettings, path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-API-Key") && settings.apiKey) headers.set("X-API-Key", settings.apiKey);

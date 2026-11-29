@@ -11,7 +11,7 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
 | `apps/mgmt` | **8093** | Management BFF — aggregate status + `/v1/core/{process}` proxy |
 
-OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.6.0).
+OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.7.0).
 
 - ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**)
 

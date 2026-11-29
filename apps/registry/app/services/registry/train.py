@@ -88,6 +88,8 @@ class TrainJobStore:
             "notes": body.notes,
             "metrics": None,
             "error": None,
+            "logs": ["status=queued"],
+            "history": [],
             "createdAt": now,
             "updatedAt": now,
         }
@@ -107,6 +109,9 @@ class TrainJobStore:
                 return
             job["status"] = "running"
             job["updatedAt"] = _utcnow()
+            logs = list(job.get("logs") or [])
+            logs.append("status=running")
+            job["logs"] = logs
         self._save()
 
         try:
@@ -131,6 +136,9 @@ class TrainJobStore:
                 if job and job["status"] != "cancelled":
                     job["status"] = "failed"
                     job["error"] = str(exc)
+                    logs = list(job.get("logs") or [])
+                    logs.append(f"status=failed {exc}")
+                    job["logs"] = logs
                     job["updatedAt"] = _utcnow()
             self._save()
             return
@@ -139,9 +147,18 @@ class TrainJobStore:
             job = self._jobs.get(job_id)
             if not job or job["status"] == "cancelled":
                 return
+            history = metrics.pop("history", None) if isinstance(metrics, dict) else None
+            extra_logs = metrics.pop("logs", None) if isinstance(metrics, dict) else None
             job["status"] = "completed"
             job["metrics"] = metrics
             job["error"] = None
+            if isinstance(history, list):
+                job["history"] = history
+            logs = list(job.get("logs") or [])
+            if isinstance(extra_logs, list):
+                logs.extend(str(line) for line in extra_logs)
+            logs.append("status=completed")
+            job["logs"] = logs
             job["updatedAt"] = _utcnow()
         self._save()
 
@@ -211,6 +228,9 @@ class TrainJobStore:
                 return TrainJob(**job)
             job["status"] = "cancelled"
             job["updatedAt"] = _utcnow()
+            logs = list(job.get("logs") or [])
+            logs.append("status=cancelled")
+            job["logs"] = logs
             task = self._tasks.get(job_id)
             result = TrainJob(**job)
         self._save()

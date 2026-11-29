@@ -26,6 +26,26 @@ def test_stub_runner_metrics(tmp_path: Path):
     metrics = StubTrainRunner().run({"epochs": 3, "jobId": "x"}, work_dir=tmp_path)
     assert metrics["stub"] is True
     assert metrics["epochs"] == 3
+    assert len(metrics["history"]) == 3
+    assert metrics["history"][2]["loss"] < metrics["history"][0]["loss"]
+
+
+def test_history_from_results_csv(tmp_path: Path):
+    from app.services.registry.train_runner import history_from_results_csv
+
+    empty, logs = history_from_results_csv(tmp_path)
+    assert empty == []
+    assert logs == []
+    path = tmp_path / "results.csv"
+    path.write_text(
+        "epoch,train/box_loss,metrics/precision(B)\n1,1.2,0.4\n2,0.5,0.7\n",
+        encoding="utf-8",
+    )
+    history, logs = history_from_results_csv(tmp_path)
+    assert [row["epoch"] for row in history] == [1, 2]
+    assert history[1]["loss"] == 0.5
+    assert history[1]["accuracy"] == 0.7
+    assert logs
 
 
 def test_ultralytics_resolve_file_dataset(tmp_path: Path):

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CameraCapture } from "../components/CameraCapture";
+import { LabHistory } from "../components/LabHistory";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch } from "../services/api";
+import { rememberLab } from "../services/history";
 import { useSettings } from "../state/SettingsContext";
 
 type FaceBBox = { x: number; y: number; width: number; height: number; score: number };
@@ -38,6 +40,10 @@ export function FacePanel() {
   const [preview, setPreview] = useState<string | null>(null);
   const [threshold, setThreshold] = useState(0.4);
   const [liveFrames, setLiveFrames] = useState<File[]>([]);
+  const [lastFrame, setLastFrame] = useState<File | null>(null);
+  const [qualityView, setQualityView] = useState<Record<string, unknown> | null>(null);
+  const [livenessView, setLivenessView] = useState<Record<string, unknown> | null>(null);
+  const [tick, setTick] = useState(0);
   const [pendingFaces, setPendingFaces] = useState<FaceBBox[]>([]);
   const [pendingSize, setPendingSize] = useState<{ w: number; h: number } | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -56,7 +62,12 @@ export function FacePanel() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0);
+    if (!img.complete || img.naturalWidth === 0) return;
+    try {
+      ctx.drawImage(img, 0, 0);
+    } catch {
+      return;
+    }
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#2ec4b6";
     ctx.fillStyle = "#2ec4b6";
@@ -71,6 +82,17 @@ export function FacePanel() {
     if (!pendingSize || !preview) return;
     if (imgRef.current?.complete) drawFaces(pendingFaces, pendingSize.w, pendingSize.h);
   }, [pendingFaces, pendingSize, preview, drawFaces]);
+
+  async function note(action: string, ok: boolean, summary: string, response: string) {
+    await rememberLab(settings, {
+      lab: "face",
+      action,
+      ok,
+      summary,
+      responsePreview: response,
+    });
+    setTick((n) => n + 1);
+  }
 
   async function postMultipart(path: string, file: File, extra?: Record<string, string>) {
     const form = new FormData();
@@ -170,7 +192,10 @@ export function FacePanel() {
     try {
       await detectOnly(file);
       const text = await postMultipart("/v1/vision/face/quality", file, { angle: "FRONT" });
+      const json = JSON.parse(text) as Record<string, unknown>;
+      setQualityView(json);
       setOut(text);
+      await note("quality", json.ok !== false, String(json.reason || "quality"), text);
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
     } finally {
@@ -194,7 +219,10 @@ export function FacePanel() {
       });
       const text = await res.text();
       if (!res.ok) throw new ApiError(`liveness ${res.status}`, res.status, text);
+      const json = JSON.parse(text) as Record<string, unknown>;
+      setLivenessView(json);
       setOut(text);
+      await note("liveness", json.passed === true, String(json.reason || "liveness"), text);
       setLiveFrames([]);
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
@@ -207,15 +235,34 @@ export function FacePanel() {
     <>
       <PageHeader
         title="Face lab"
-        subtitle="Enroll faces from camera, scan & compare, quality + multi-frame liveness — same /v1/vision/face/* as AI_CORE_FACE_URL."
+        subtitle="Quality and liveness checks against the face engine. Scan/compare uses a browser-local lab gallery, not product enroll or attendance."
       />
+
+      <div className="card" style={{ marginBottom: "1rem" }}>
+        <h2>Quality &amp; liveness</h2>
+        <p className="hint">
+          <code>POST /v1/vision/face/quality</code> and <code>POST /v1/vision/face/liveness</code>. Open the Quality
+          &amp; liveness tab, capture or upload a frame, then score quality. Capture two or more different frames and
+          run liveness. Results are also saved in playground history.
+        </p>
+        <div className="row" style={{ marginTop: "0.65rem" }}>
+          <span className={`pill ${qualityView ? (qualityView.ok === false ? "bad" : "ok") : ""}`}>
+            quality {qualityView ? (qualityView.ok === false ? "fail" : "pass") : "not run"}
+          </span>
+          <span className={`pill ${livenessView ? (livenessView.passed === true ? "ok" : "bad") : ""}`}>
+            liveness {livenessView ? (livenessView.passed === true ? "pass" : "fail") : "not run"}
+          </span>
+        </div>
+        {qualityView ? <ScoreGrid title="Quality" body={qualityView} /> : null}
+        {livenessView ? <ScoreGrid title="Liveness" body={livenessView} /> : null}
+      </div>
 
       <div className="lab-tabs">
         {(
           [
             ["scan", "Scan / match"],
             ["enroll", "Enroll"],
-            ["tools", "Quality / liveness"],
+            ["tools", "Quality & liveness"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -262,7 +309,8 @@ export function FacePanel() {
               if (m === "enroll") void onEnrollCapture(file, url);
               else if (m === "scan") void onScanCapture(file, url);
               else {
-                setLiveFrames((f) => [...f, file].slice(-5));
+                setLastFrame(file);
+                setLiveFrames((f) => [...f, file].slice(-8));
                 setPreview(url);
                 void detectOnly(file)
                   .then((d) => setOut(d.text))
@@ -274,7 +322,7 @@ export function FacePanel() {
           />
           <div className="row" style={{ marginTop: "0.75rem" }}>
             <label className="btn secondary">
-              Upload image
+              {mode === "tools" ? "Upload & score quality" : "Upload image"}
               <input
                 key={`file-${mode}`}
                 type="file"
@@ -288,12 +336,26 @@ export function FacePanel() {
                   const m = modeRef.current;
                   if (m === "enroll") void onEnrollCapture(f, url);
                   else if (m === "scan") void onScanCapture(f, url);
-                  else void runQuality(f, url);
+                  else {
+                    setLastFrame(f);
+                    setLiveFrames((frames) => [...frames, f].slice(-8));
+                    void runQuality(f, url);
+                  }
                 }}
               />
             </label>
             {mode === "tools" ? (
               <>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={busy || !lastFrame}
+                  onClick={() => {
+                    if (lastFrame) void runQuality(lastFrame, preview || URL.createObjectURL(lastFrame));
+                  }}
+                >
+                  Score quality
+                </button>
                 <button
                   className="btn"
                   type="button"
@@ -332,7 +394,8 @@ export function FacePanel() {
       </div>
 
       <div className="card" style={{ marginTop: "1rem" }}>
-        <h2>Enrolled gallery ({gallery.length})</h2>
+        <h2>Lab gallery ({gallery.length})</h2>
+        <p className="hint">Browser-only embeddings for this compare tab. Not an enroll database and not attendance.</p>
         {gallery.length === 0 ? (
           <p className="hint">No faces yet — open Enroll and capture.</p>
         ) : (
@@ -363,6 +426,28 @@ export function FacePanel() {
         <h2>Response</h2>
         <div className="pre">{out || "—"}</div>
       </div>
+      <LabHistory lab="face" tick={tick} />
     </>
+  );
+}
+
+function ScoreGrid({ title, body }: { title: string; body: Record<string, unknown> }) {
+  const scores = body.scores && typeof body.scores === "object" ? (body.scores as Record<string, unknown>) : {};
+  const reason = typeof body.reason === "string" ? body.reason : "";
+  return (
+    <div style={{ marginTop: "0.75rem" }}>
+      <div className="meta">
+        {title}
+        {reason ? ` · ${reason}` : ""}
+      </div>
+      <div className="score-grid">
+        {Object.entries(scores).map(([key, value]) => (
+          <div className="score-cell" key={key}>
+            <div className="meta">{key}</div>
+            <strong>{typeof value === "number" ? value.toFixed(3) : String(value)}</strong>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

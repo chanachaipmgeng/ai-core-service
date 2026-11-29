@@ -17,6 +17,7 @@ from app.schemas.registry import (
     ModelDetailResponse,
     ModelListResponse,
     ModelRegisterJsonRequest,
+    ModelRollbackRequest,
     ModelVersionEntry,
 )
 from app.services.registry.materialize import materialize_after_activate, materialize_version
@@ -273,6 +274,114 @@ async def deploy_model(model_key: str, request: Request) -> ModelDeployResponse:
         detail=result.detail
         or ("materialized" if result.path else "REGISTRY_MATERIALIZE_DIR unset"),
         entry=enriched,
+    )
+
+
+def _rollback_target(detail: ModelDetailResponse, explicit: str | None) -> str:
+    chosen = (explicit or "").strip()
+    if chosen:
+        return chosen
+    if detail.previousProductionVersion:
+        return detail.previousProductionVersion
+    others = [v for v in detail.versions if v.version != detail.currentVersion]
+    produced = [v for v in others if v.stage == "production"]
+    pool = produced or others
+    pool.sort(key=lambda v: v.createdAt or "", reverse=True)
+    if not pool:
+        raise ValueError("No previous version to roll back to")
+    return pool[0].version
+
+
+@router.post("/{model_key}/rollback", response_model=ModelDeployResponse)
+async def rollback_model(model_key: str, request: Request) -> ModelDeployResponse:
+    """Re-activate the previous production artifact, materialize, and notify vision reload.
+
+    A second call swaps back to the version this rollback replaced.
+    """
+    rid = _request_id(request)
+    body = ModelRollbackRequest()
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "application/json" in content_type:
+        try:
+            raw = await request.json()
+            if raw:
+                body = ModelRollbackRequest.model_validate(raw)
+        except Exception:  # noqa: BLE001
+            body = ModelRollbackRequest()
+
+    store = get_store()
+    detail = store.get_model(model_key)
+    if detail is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=error_body("not_found", f"Unknown modelKey: {model_key}", 404, rid),
+        )
+
+    try:
+        target = _rollback_target(detail, body.version)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("bad_request", str(exc), 400, rid),
+        ) from exc
+
+    if target == detail.currentVersion:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body(
+                "bad_request",
+                f"{target} is already the production version",
+                400,
+                rid,
+            ),
+        )
+    if not any(v.version == target for v in detail.versions):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=error_body("not_found", f"Unknown model/version: {model_key}@{target}", 404, rid),
+        )
+
+    replaced = detail.currentVersion
+    entry = store.activate(model_key, target)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=error_body("not_found", f"Unknown model/version: {model_key}@{target}", 404, rid),
+        )
+
+    settings = get_settings()
+    result = materialize_version(
+        store,
+        model_key=model_key,
+        version=target,
+        dest_dir=settings.registry_materialize_dir,
+        reload_url=settings.vision_reload_url,
+        api_key=next(iter(settings.api_keys()), ""),
+    )
+    if not result.ok and not result.skipped:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("materialize_failed", result.detail or "materialize failed", 400, rid),
+        )
+
+    data = entry.model_dump()
+    data["materializedPath"] = result.path
+    data["materializeDetail"] = result.detail
+    enriched = ModelVersionEntry(**data)
+    materialize_note = result.detail or (
+        "materialized" if result.path else "REGISTRY_MATERIALIZE_DIR unset"
+    )
+    return ModelDeployResponse(
+        modelKey=model_key,
+        version=target,
+        isCurrent=enriched.isCurrent,
+        materialized=bool(result.ok and not result.skipped and result.path),
+        materializedPath=result.path,
+        metaPath=result.metaPath,
+        reloadNotified=result.reloadNotified,
+        detail=f"rolled back; {materialize_note}",
+        entry=enriched,
+        rolledBackFrom=replaced or None,
     )
 
 

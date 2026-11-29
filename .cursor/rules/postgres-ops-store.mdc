@@ -19,6 +19,7 @@ When `OPS_STORE_BACKEND=postgres`:
 - in-process jobs — the `jobs` table only while `JOB_QUEUE_BACKEND=memory` (one BFF worker). Redis does not also write that table.
 - `project_controls` — rate-limit window (`window_start`, `window_count`), circuit breaker (`state`, `failures`, `opened_at`), and the spent-token counter. In-flight count and the half-open probe reset on process start.
 - `gpu_reports`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. A restart keeps the last report. The host does not invent NVIDIA metrics.
+- `rag_documents` and `rag_chunks` — one project's chunk embeddings as JSON. Cosine runs in the BFF. No vector extension.
 
 On startup the spent-token counter is set from `SUM(usage_logs.tokens)` for each project. A project that already hit quota stays denied after a restart. Do not store raw API keys.
 
@@ -30,13 +31,14 @@ When `OPS_STORE_BACKEND=memory` (pytest) or `fs`:
 
 - Rate-limit window, spent-token counter, and circuit breaker stay in the process (`CONTROLS_BACKEND=memory`) or in Redis. A memory or fs restart admits requests again until the in-memory counter reaches the quota. Usage totals on `fs` still include the earlier calls.
 - GPU reports stay in the process on `memory`. `fs` still writes them into `ops.json`.
+- RAG chunk embeddings stay in the process on `memory`. `fs` writes them to `OPS_STORE_DIR/rag.json`, and a restart keeps them.
 
 On every backend, including postgres:
 
-- RAG chunk embeddings, stream source registrations, and guardrail eval results stay in the BFF process and are filtered by `project_id`. Do not add a vector extension or another table set for them.
+- Stream source registrations and guardrail eval results stay in the BFF process and are filtered by `project_id`. Do not add a vector extension. RAG embeddings are JSON rows in this same store, not a second database.
 
 ## Example
 
 Do: on postgres, rebuild `tokens_used` from `SUM(usage_logs.tokens)` at startup, and keep the sha256 key hash.
 
-Don't: write the raw key into `api_keys`, add a limiter other than memory and Redis, or store image bytes in `media_images`.
+Don't: write the raw key into `api_keys`, add a limiter other than memory and Redis, store image bytes in `media_images`, or add a vector extension for RAG.

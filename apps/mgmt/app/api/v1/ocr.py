@@ -12,7 +12,7 @@ from app.api.v1.deps import fail, project_id_of
 from app.api.v1.jobs import accept_job, parse_webhook
 from app.core.settings import get_settings
 from app.services.documents import DocumentError, load_document
-from app.services.ocr_engine import extract_bytes
+from app.services.ocr_engine import OcrEngineUnavailable, extract_bytes
 
 router = APIRouter(prefix="/v1/core/ocr", tags=["ocr"])
 
@@ -39,7 +39,10 @@ async def _read(request: Request, project_id: str, spec: dict[str, Any]) -> dict
         loaded = await load_document(spec, max_bytes=settings.job_max_body_bytes)
     except DocumentError as exc:
         raise fail(request, exc.status_code, _code(exc.status_code), exc.message) from exc
-    extracted = extract_bytes(loaded.data, loaded.media_type, loaded.filename)
+    try:
+        extracted = extract_bytes(loaded.data, loaded.media_type, loaded.filename)
+    except OcrEngineUnavailable as exc:
+        raise fail(request, 503, "upstream_unreachable", exc.message) from exc
     return {
         "project_id": project_id,
         "source": loaded.source,

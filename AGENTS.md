@@ -13,7 +13,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
 | `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, OCR, RAG, stream status, guardrails, inference adapters, per-project limits, projects/keys/usage/audit, dataset/gallery images). No extra public port |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.10.0) |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.11.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
 | `deploy/` | Dockerfiles + compose |
@@ -24,7 +24,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   or tenant RBAC here
 - YOLO / object detect belongs only in `apps/vision` — never in gateway or face images
 - Gateway, face, vision, and registry auth is service `X-API-Key` only. The BFF accepts that key or `Authorization: Bearer` and binds it to `project_id` (hashes only; an issued raw key is returned once). `X-Tenant-Id` is log-only, not RBAC
-- Ops store: `OPS_STORE_BACKEND=memory|fs|postgres` (projects, key hashes, usage_logs, audit logs, dataset/gallery image metadata; in-process jobs, `project_controls`, and `gpu_reports` when postgres). memory is the pytest default. Compose runs Postgres for mgmt. Image bytes use `REGISTRY_BACKEND` `blobs/{sha256}`, not the ops document. On postgres, spent tokens are rebuilt from `usage_logs` at startup. memory and fs keep the rate window, spent tokens, and circuit breaker in the process. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
+- Ops store: `OPS_STORE_BACKEND=memory|fs|postgres` (projects, key hashes, usage_logs, audit logs, dataset/gallery image metadata; in-process jobs, `project_controls`, and `gpu_reports` when postgres). The RAG index uses that same swap: process memory, `OPS_STORE_DIR/rag.json`, or `rag_documents` / `rag_chunks` (JSON embeddings, no vector extension). memory is the pytest default. Compose runs Postgres for mgmt. Image bytes use `REGISTRY_BACKEND` `blobs/{sha256}`, not the ops document. On postgres, spent tokens are rebuilt from `usage_logs` at startup. memory and fs keep the rate window, spent tokens, and circuit breaker in the process. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
 - Registry: `REGISTRY_BACKEND=mock|fs|s3`; train: `TRAIN_BACKEND=stub|ultralytics`
 - CI uses mock/stub — no CUDA, boto3, or ultralytics required for pytest
 - Face prod GPU: `deploy/Dockerfile.face.gpu` + `docker-compose.face.gpu.yml` (see `docs/ops/face-gpu.md`);
@@ -43,7 +43,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   images are project-scoped artifacts (`/v1/mgmt/media`), not GraphRAG and not
   the product gallery source of truth. The Face lab list stays in the browser.
 - Triton in core remains stub-only (ADR-008). The BFF adapter may probe a configured URL and still reports `live: false` (ADR-014). Do not route vision or face detect through it
-- OCR, RAG, stream registration, and guardrails are BFF routes under `/v1/core/*` (ADR-014). They are not new processes. RAG is an in-memory index, not GraphRAG. Stream does not ingest CCTV
+- OCR, RAG, stream registration, and guardrails are BFF routes under `/v1/core/*` (ADR-014, ADR-015). They are not new processes. OCR reads text, a PDF text layer, and PNG/JPEG pixels (RapidOCR, CPU). RAG is a per-project index on the ops-store backend, not GraphRAG. Stream does not ingest CCTV
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo
 

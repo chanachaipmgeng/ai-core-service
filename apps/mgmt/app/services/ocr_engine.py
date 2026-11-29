@@ -1,12 +1,15 @@
-"""Read text and the text layer of a digital PDF.
+"""Read text, a digital PDF text layer, and PNG/JPEG pixels.
 
-Image bytes are accepted and labeled ``engine=none``. No pixels are read, and
-no OCR words are invented. ``pypdf`` is the PDF text-layer library.
+PNG and JPEG are read with RapidOCR (ONNX, CPU). The recognized text is the
+model output. Undecodable images and other formats return empty pages.
+``live_model`` stays false: this is in-process, not Triton or a remote server.
+A PDF with no text layer is not rendered. ``pypdf`` reads the text layer only.
 """
 
 from __future__ import annotations
 
 import io
+import threading
 from typing import Any
 
 from app.core.settings import Settings
@@ -15,18 +18,46 @@ from app.services.documents import DocumentError, has_document_source, load_docu
 
 _IMAGE_PREFIX = "image/"
 _IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"BM")
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_JPEG_MAGIC = b"\xff\xd8\xff"
+_RASTER_TYPES = {"image/png", "image/jpeg", "image/jpg"}
+_RASTER_SUFFIXES = {".png", ".jpg", ".jpeg"}
 _TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".html", ".log", ".text"}
 _PAGE_CHAR_CAP = 100_000
+_engine: Any = None
+_engine_lock = threading.Lock()
+
+
+class OcrEngineUnavailable(Exception):
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def require_image_ocr() -> None:
+    """Fail closed when the CPU OCR packages are missing. Do not invent text."""
+    try:
+        import PIL  # noqa: F401
+        import rapidocr_onnxruntime  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError(
+            "Image OCR requires pillow and rapidocr-onnxruntime. "
+            "Install the mgmt requirements. Refusing to start rather than invent text."
+        ) from exc
 
 
 def extract_bytes(data: bytes, media_type: str | None, filename: str | None) -> dict[str, Any]:
+    if data.startswith(b"%PDF"):
+        return _extract_pdf(data)
+    if _is_png_or_jpeg(data, media_type, filename):
+        return _extract_raster(data)
     if _is_image(data, media_type, filename):
-        return _none("Image bytes were accepted. No image OCR model is configured, so no text was read.")
+        return _none("This image is not PNG or JPEG, so pixels were not read. No text was invented.")
     if _is_pdf(data, media_type, filename):
         return _extract_pdf(data)
     if _is_text(data, media_type, filename):
         return _extract_text(data)
-    return _none("Unrecognized bytes. No image OCR model is configured.")
+    return _none("Unrecognized bytes. No text was invented.")
 
 
 def document_specs(payload: dict[str, Any] | None) -> list[dict[str, Any]] | None:
@@ -70,9 +101,11 @@ async def execute_ocr_job(job: Job, settings: Settings) -> Execution:
     for index, spec in enumerate(specs):
         try:
             loaded = await load_document(spec, max_bytes=settings.job_max_body_bytes)
+            extracted = extract_bytes(loaded.data, loaded.media_type, loaded.filename)
         except DocumentError as exc:
             return _failed(job, exc.message)
-        extracted = extract_bytes(loaded.data, loaded.media_type, loaded.filename)
+        except OcrEngineUnavailable as exc:
+            return _failed(job, exc.message)
         engines.add(str(extracted["engine"]))
         documents.append(
             {
@@ -89,7 +122,7 @@ async def execute_ocr_job(job: Job, settings: Settings) -> Execution:
             "executor": "ocr",
             "engine": engine,
             "live_model": False,
-            "pixel_ocr": False,
+            "pixel_ocr": any(bool(item.get("pixel_ocr")) for item in documents),
             "project_id": job.project_id,
             "documents": documents,
             "message": documents[0]["message"] if len(documents) == 1 else "Batch extraction finished.",
@@ -109,6 +142,22 @@ def _failed(job: Job, message: str) -> Execution:
         },
         error=message,
     )
+
+
+def _is_png_or_jpeg(data: bytes, media_type: str | None, filename: str | None) -> bool:
+    if data.startswith(_PNG_MAGIC) or data.startswith(_JPEG_MAGIC):
+        return True
+    if _is_other_image_magic(data):
+        return False
+    if _media(media_type) in _RASTER_TYPES:
+        return True
+    return _suffix(filename) in _RASTER_SUFFIXES
+
+
+def _is_other_image_magic(data: bytes) -> bool:
+    if data.startswith((b"GIF87a", b"GIF89a", b"BM")):
+        return True
+    return len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP"
 
 
 def _is_image(data: bytes, media_type: str | None, filename: str | None) -> bool:
@@ -150,11 +199,11 @@ def _extract_text(data: bytes) -> dict[str, Any]:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return _none("Bytes are not UTF-8 text. No image OCR model is configured.")
+        return _none("Bytes are not UTF-8 text. No text was invented.")
     clipped, truncated = _clip(text)
-    message = "Decoded UTF-8 text. No image OCR model ran."
+    message = "Decoded UTF-8 text."
     if truncated:
-        message = "Decoded UTF-8 text (truncated). No image OCR model ran."
+        message = "Decoded UTF-8 text (truncated)."
     return _result("text", [{"page": 1, "text": clipped}], message)
 
 
@@ -162,7 +211,7 @@ def _extract_pdf(data: bytes) -> dict[str, Any]:
     try:
         from pypdf import PdfReader
     except ImportError:
-        return _none("pypdf is not installed. The PDF text layer was not read. Image OCR is not configured.")
+        return _none("pypdf is not installed. The PDF text layer was not read.")
     try:
         reader = PdfReader(io.BytesIO(data))
         pages = []
@@ -173,19 +222,79 @@ def _extract_pdf(data: bytes) -> dict[str, Any]:
             truncated = truncated or cut
             pages.append({"page": index, "text": clipped})
     except Exception as exc:
-        return _none(
-            f"PDF could not be read ({exc.__class__.__name__}). Image OCR is not configured."
-        )
+        return _none(f"PDF could not be read ({exc.__class__.__name__}). No text was invented.")
     if not any(page["text"].strip() for page in pages):
         return _result(
             "pypdf",
             pages,
-            "No text layer in this PDF. Image OCR is not configured.",
+            "No text layer in this PDF. Pages were not rendered, so pixel OCR did not run.",
         )
-    message = "Extracted the PDF text layer with pypdf. Image OCR is not configured."
+    message = "Extracted the PDF text layer with pypdf."
     if truncated:
-        message = "Extracted the PDF text layer with pypdf (truncated). Image OCR is not configured."
+        message = "Extracted the PDF text layer with pypdf (truncated)."
     return _result("pypdf", pages, message)
+
+
+def _extract_raster(data: bytes) -> dict[str, Any]:
+    if not _decodes(data):
+        return _none("PNG or JPEG bytes could not be decoded. No text was invented.")
+    try:
+        lines = _recognize(data)
+    except OcrEngineUnavailable:
+        raise
+    except Exception as exc:
+        raise OcrEngineUnavailable(
+            f"Image OCR failed ({exc.__class__.__name__}). No text was invented."
+        ) from exc
+    text = "\n".join(lines)
+    clipped, truncated = _clip(text)
+    if not clipped.strip():
+        message = "Read PNG/JPEG pixels with RapidOCR. The image had no recognized text."
+    elif truncated:
+        message = "Read PNG/JPEG pixels with RapidOCR (truncated)."
+    else:
+        message = "Read PNG/JPEG pixels with RapidOCR."
+    return _result("rapidocr", [{"page": 1, "text": clipped}], message, pixel_ocr=True)
+
+
+def _decodes(data: bytes) -> bool:
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise OcrEngineUnavailable(
+            "pillow is not installed, so image pixels were not read. No text was invented."
+        ) from exc
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+    except Exception:
+        return False
+    return True
+
+
+def _recognize(data: bytes) -> list[str]:
+    global _engine
+    with _engine_lock:
+        if _engine is None:
+            try:
+                from rapidocr_onnxruntime import RapidOCR
+            except ImportError as exc:
+                raise OcrEngineUnavailable(
+                    "rapidocr-onnxruntime is not installed, so image pixels were not read. "
+                    "No text was invented."
+                ) from exc
+            _engine = RapidOCR()
+        result, _elapsed = _engine(data)
+    if not result:
+        return []
+    lines: list[str] = []
+    for item in result:
+        if not item or len(item) < 2:
+            continue
+        text = str(item[1]).strip()
+        if text:
+            lines.append(text)
+    return lines
 
 
 def _clip(text: str) -> tuple[str, bool]:
@@ -194,17 +303,21 @@ def _clip(text: str) -> tuple[str, bool]:
     return text[:_PAGE_CHAR_CAP], True
 
 
+def _media(media_type: str | None) -> str:
+    return (media_type or "").split(";", 1)[0].strip().lower()
+
+
 def _suffix(filename: str | None) -> str:
     if not filename or "." not in filename:
         return ""
     return "." + filename.rsplit(".", 1)[-1].lower()
 
 
-def _result(engine: str, pages: list[dict[str, Any]], message: str) -> dict[str, Any]:
+def _result(engine: str, pages: list[dict[str, Any]], message: str, *, pixel_ocr: bool = False) -> dict[str, Any]:
     return {
         "engine": engine,
         "live_model": False,
-        "pixel_ocr": False,
+        "pixel_ocr": pixel_ocr,
         "pages": pages,
         "message": message,
     }

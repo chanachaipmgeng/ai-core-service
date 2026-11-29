@@ -45,8 +45,8 @@ const LIVE_LABS = [
 
 const BFF_SURFACES = [
   { to: "/jobs", title: "Jobs", blurb: "Enqueue train, video, OCR, RAG, or stream and poll job_id" },
-  { to: "/ocr", title: "OCR", blurb: "Text and digital PDF text layer. Batch returns job_id" },
-  { to: "/rag", title: "RAG", blurb: "Ingest and query this project's in-memory index" },
+  { to: "/ocr", title: "OCR", blurb: "Text, PDF text layer, and PNG/JPEG pixels. Batch returns job_id" },
+  { to: "/rag", title: "RAG", blurb: "Ingest and query this project's stored index" },
   { to: "/streams", title: "Streams", blurb: "Register a source. Ingest stays off" },
   { to: "/guardrails", title: "Guardrails", blurb: "Rule check and pre-promote eval" },
   { to: "/adapters", title: "Adapters", blurb: "Triton health stays stub. vLLM/TGI chat forwards when configured" },

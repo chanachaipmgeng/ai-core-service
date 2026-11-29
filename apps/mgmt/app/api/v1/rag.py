@@ -37,10 +37,11 @@ async def create_document(request: Request) -> dict[str, Any]:
 @router.get("/documents")
 async def list_documents(request: Request) -> dict[str, Any]:
     project_id = project_id_of(request)
-    rows = get_rag_index().list(project_id)
+    store = get_rag_index()
+    rows = store.list(project_id)
     return {
         "project_id": project_id,
-        "index": "memory",
+        "index": store.backend,
         "documents": [
             {
                 "document_id": row.document_id,
@@ -59,9 +60,10 @@ async def list_documents(request: Request) -> dict[str, Any]:
 @router.delete("/documents/{document_id}")
 async def delete_document(document_id: str, request: Request) -> dict[str, Any]:
     project_id = project_id_of(request)
-    if not get_rag_index().delete(project_id, document_id):
+    store = get_rag_index()
+    if not store.delete(project_id, document_id):
         raise fail(request, 404, "not_found", "Unknown document_id")
-    return {"deleted": True, "document_id": document_id, "project_id": project_id, "index": "memory"}
+    return {"deleted": True, "document_id": document_id, "project_id": project_id, "index": store.backend}
 
 
 @router.post("/query")

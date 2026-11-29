@@ -362,7 +362,8 @@ def test_multipart_image_ocr_does_not_invent_text(monkeypatch: pytest.MonkeyPatc
     assert finished["result"]["engine"] == "none"
     assert finished["result"]["pixel_ocr"] is False
     assert finished["result"]["documents"][0]["pages"] == []
-    assert "image ocr" in finished["result"]["message"].lower()
+    assert "no text was invented" in finished["result"]["message"].lower()
+    assert "page-bytes" not in finished["result"]["message"]
     assert finished["payload"]["url"] == "https://example.test/page.png"
     assert finished["payload"]["file"]["sha256"] == hashlib.sha256(blob).hexdigest()
     assert finished["payload"]["file"]["filename"] == "page.png"

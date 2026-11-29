@@ -1,8 +1,8 @@
-"""In-process RAG: chunk, embed, and rerank inside one project_id.
+"""Per-project RAG: chunk, embed, and rerank inside one project_id.
 
-The index is process memory. It is not Postgres, not a vector database, and
-not GraphRAG. Embeddings are a local hash, or a real HTTP call to the gateway
-when ``RAG_EMBED_BACKEND=gateway``.
+The index follows ``OPS_STORE_BACKEND`` (memory, fs, or postgres). Query reads
+that store. Embeddings are a local hash, or a real HTTP call to the gateway
+when ``RAG_EMBED_BACKEND=gateway``. This is not GraphRAG and not Neo4j.
 """
 
 from __future__ import annotations
@@ -10,9 +10,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-import threading
 import uuid
-from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -20,91 +18,27 @@ import httpx
 from app.core.http_client import get_http_client
 from app.core.settings import Settings
 from app.jobs.models import Execution, Job
+from app.services.rag_store import (
+    Chunk,
+    DocumentRecord,
+    RagError,
+    get_rag_store,
+    reset_rag_store,
+)
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+", re.IGNORECASE)
 _HASH_DIMS = 64
 _MAX_CHUNKS_PER_DOC = 200
-_MAX_CHUNKS_PER_PROJECT = 2000
 _SYNC_TEXT_CHARS = 50_000
 _JOB_TEXT_CHARS = 200_000
 
 
-class RagError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
-
-
-@dataclass
-class Chunk:
-    chunk_id: str
-    document_id: str
-    project_id: str
-    title: str
-    text: str
-    vector: list[float]
-    engine: str
-
-
-@dataclass
-class DocumentRecord:
-    document_id: str
-    project_id: str
-    title: str
-    chunk_count: int
-    engine: str
-    created_at: str
-    truncated: bool
-
-
-@dataclass
-class RagIndex:
-    _lock: threading.Lock = field(default_factory=threading.Lock)
-    _docs: dict[tuple[str, str], DocumentRecord] = field(default_factory=dict)
-    _chunks: dict[str, list[Chunk]] = field(default_factory=dict)
-
-    def add(self, record: DocumentRecord, chunks: list[Chunk]) -> None:
-        with self._lock:
-            existing = self._chunks.get(record.project_id, [])
-            if len(existing) + len(chunks) > _MAX_CHUNKS_PER_PROJECT:
-                raise RagError(
-                    "This project's in-memory index is full. Delete documents before ingesting more.",
-                    413,
-                )
-            self._docs[(record.project_id, record.document_id)] = record
-            self._chunks.setdefault(record.project_id, []).extend(chunks)
-
-    def list(self, project_id: str) -> list[DocumentRecord]:
-        with self._lock:
-            rows = [row for (owner, _), row in self._docs.items() if owner == project_id]
-        rows.sort(key=lambda row: row.document_id)
-        return rows
-
-    def delete(self, project_id: str, document_id: str) -> bool:
-        with self._lock:
-            if (project_id, document_id) not in self._docs:
-                return False
-            del self._docs[(project_id, document_id)]
-            kept = [chunk for chunk in self._chunks.get(project_id, []) if chunk.document_id != document_id]
-            self._chunks[project_id] = kept
-            return True
-
-    def chunks_for(self, project_id: str) -> list[Chunk]:
-        with self._lock:
-            return list(self._chunks.get(project_id, []))
-
-
-_index = RagIndex()
-
-
-def get_rag_index() -> RagIndex:
-    return _index
+def get_rag_index():
+    return get_rag_store()
 
 
 def reset_rag_index() -> None:
-    global _index
-    _index = RagIndex()
+    reset_rag_store()
 
 
 def chunk_text(text: str, size: int, overlap: int) -> list[str]:
@@ -243,14 +177,15 @@ async def ingest_document(
         created_at=created,
         truncated=truncated,
     )
-    get_rag_index().add(record, chunks)
+    store = get_rag_index()
+    store.add(record, chunks)
     return {
         "document_id": document_id,
         "project_id": project_id,
         "title": label,
         "chunks": len(chunks),
         "truncated": truncated,
-        "index": "memory",
+        "index": store.backend,
         "embed": _public_embed(embedded),
     }
 
@@ -296,7 +231,7 @@ async def query_index(
         warning = "Some chunks were skipped because their embedding engine does not match this query."
     body: dict[str, Any] = {
         "project_id": project_id,
-        "index": "memory",
+        "index": get_rag_index().backend,
         "embed": _public_embed(embedded),
         "reranker": "cosine_lexical",
         "reranker_model": None,
@@ -308,11 +243,12 @@ async def query_index(
 
 
 async def execute_rag_job(job: Job, settings: Settings) -> Execution:
+    index = get_rag_index().backend
     documents = (job.payload or {}).get("documents")
     if not isinstance(documents, list) or not documents:
         return Execution(
             status="failed",
-            result={"executor": "rag", "engine": None, "project_id": job.project_id, "index": "memory"},
+            result={"executor": "rag", "engine": None, "project_id": job.project_id, "index": index},
             error="documents must be a non-empty list",
         )
     stored: list[dict[str, Any]] = []
@@ -336,7 +272,7 @@ async def execute_rag_job(job: Job, settings: Settings) -> Execution:
                 "executor": "rag",
                 "engine": None,
                 "project_id": job.project_id,
-                "index": "memory",
+                "index": index,
                 "documents": stored,
             },
             error=exc.message,
@@ -349,7 +285,7 @@ async def execute_rag_job(job: Job, settings: Settings) -> Execution:
             "engine": engine,
             "live_model": bool(stored and stored[-1]["embed"]["live_model"]),
             "project_id": job.project_id,
-            "index": "memory",
+            "index": index,
             "documents": stored,
         },
     )

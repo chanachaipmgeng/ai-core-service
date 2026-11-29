@@ -69,6 +69,9 @@ def _upload(client: TestClient, project_id: str, kind: str, name: str = "frame.p
 def test_schema_media_table_has_no_file_bytes():
     sql = "\n".join(_STATEMENTS).lower()
     assert "create table if not exists media_images" in sql
+    assert "create table if not exists rag_documents" in sql
+    assert "create table if not exists rag_chunks" in sql
+    assert "embedding jsonb" in sql
     assert "bytea" not in sql
     assert "vector" not in sql
 

@@ -11,7 +11,7 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
 | `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/*` proxy, jobs, OCR, RAG, stream status, guardrails, inference adapters, projects, usage, audit, dataset/gallery images |
 
-OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.10.0).
+OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.11.0).
 
 - ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**, Postgres ops store **012**, dataset/gallery images **013**, target services **014**)
 
@@ -62,9 +62,10 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 | Call | What runs |
 |---|---|
 | OCR text and multipart text | UTF-8 decode |
-| OCR PDF | `pypdf` text layer |
+| OCR PDF | `pypdf` text layer. Pages are not rendered |
+| OCR PNG and JPEG | RapidOCR (ONNX, CPU). `engine=rapidocr`, `pixel_ocr=true`, `live_model=false` |
 | OCR `url` | HTTP GET, then the same reader |
-| RAG hash embed, chunk, rerank | Local token hash and cosine plus lexical overlap |
+| RAG hash embed, chunk, store, query | Local token hash, stored for `project_id`, cosine plus lexical overlap on that index |
 | RAG `RAG_EMBED_BACKEND=gateway` | HTTP `POST` to the gateway `/v1/embeddings`. A failure is returned as-is |
 | Guardrail check and eval | Email, phone, Luhn, Thai-id checksum, and injection phrases |
 | Promote after a failed blocking eval | The BFF returns 409 and does not call registry |
@@ -75,12 +76,12 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 
 | Surface | What it does not do |
 |---|---|
-| Image and scanned PDF OCR | No pixel model. `engine` is `none` or the PDF has an empty text layer. `pixel_ocr` is false |
+| Scanned PDF OCR | No page render. An empty text layer stays empty. `pixel_ocr` is false |
+| Other images (GIF, WebP, BMP) | Not read. `engine=none`. No invented text |
 | OCR job with no document | Status only |
 | Video job | Status only |
 | Stream source and its job | No RTSP, WebRTC, or STT session. `ingest` is false |
-| RAG index | Process memory. Not a vector database and not GraphRAG |
-| Hash embeddings | Not a neural model. `live_model` is false |
+| Hash embeddings | Not a neural model. `live_model` is false. The stored index still uses these vectors unless `RAG_EMBED_BACKEND=gateway` |
 | Guardrails | Rules only. `model_invoked` is false |
 | Triton adapter | Health can show a configured endpoint answered. `live` stays false. Infer returns 503 |
 | vLLM/TGI with no URL | `available` is false. No local completion is invented |

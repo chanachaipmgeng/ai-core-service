@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     job_max_body_bytes: int = 5_000_000
     job_max_active_per_project: int = 4
     # memory (default, pytest) | fs | postgres. Postgres is this store, not a second directory.
+    # The RAG index uses this same backend (process, OPS_STORE_DIR/rag.json, or rag_* tables).
     ops_store_backend: str = "memory"
     ops_store_dir: str = "./data/ops"
     ops_database_url: str = ""

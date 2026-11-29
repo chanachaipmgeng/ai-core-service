@@ -31,7 +31,7 @@ Issued keys are still sha256. The raw secret is returned once and is not a colum
 
 `CONTROLS_BACKEND=memory` with this store reads and writes `project_controls`. That is the same limiter, not a third backend. `CONTROLS_BACKEND=redis` does not also write the table. On startup, `tokens_used` is set from `SUM(usage_logs.tokens)` for each project, then live admits debit the row. A project that already hit quota stays denied after a restart. In-flight count and the half-open probe are cleared on startup because those requests died with the process. The rate window (`window_start`, `window_count`) and the breaker (`state`, `failures`, `opened_at`) stay. `GET /v1/mgmt/gpu` stays unavailable until a worker posts. Postgres keeps that report. The host does not invent NVIDIA metrics.
 
-No vector extension, Triton client, OCR engine, or RAG index. Product enroll galleries stay in consumer apps. Ops dataset and gallery metadata is `media_images` (ADR-013); the file is not a column.
+This store has no vector extension and no Triton client. OCR, the RAG index, stream registrations, and guardrail evals stay in the BFF process (ADR-014), not in these tables. Product enroll galleries stay in consumer apps. Ops dataset and gallery metadata is `media_images` (ADR-013); the file is not a column.
 
 `memory` and `fs` stay. On those backends the rate window, spent-token counter, and circuit breaker still live in the process, so a restart admits again until the in-memory counter reaches the quota. `fs` still writes GPU reports into `ops.json`. `memory` drops them.
 

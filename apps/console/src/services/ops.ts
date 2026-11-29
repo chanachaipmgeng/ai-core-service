@@ -1,7 +1,17 @@
 import { ApiError } from "./api";
 import { mgmtBase, type ConsoleSettings } from "./settings";
 
-export const SERVICE_SCOPES = ["gateway", "face", "vision", "registry"] as const;
+export const SERVICE_SCOPES = [
+  "gateway",
+  "face",
+  "vision",
+  "registry",
+  "ocr",
+  "rag",
+  "stream",
+  "guardrails",
+  "inference",
+] as const;
 export type ServiceScope = (typeof SERVICE_SCOPES)[number];
 
 export type ProjectRow = {

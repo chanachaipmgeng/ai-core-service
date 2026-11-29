@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import uuid
@@ -44,9 +45,17 @@ def _queue_and_executor(request: Request):
 @router.post("")
 async def create_job(request: Request) -> JSONResponse:
     project_id = _project_id(request)
-    queue, _executor = _queue_and_executor(request)
     settings = get_settings()
     job_type, payload, webhook = await _read_submission(request, project_id, settings.job_max_body_bytes)
+    return await accept_job(request, job_type, payload, webhook)
+
+
+async def accept_job(
+    request: Request, job_type: str, payload: dict[str, Any], webhook: str | None
+) -> JSONResponse:
+    project_id = _project_id(request)
+    queue, _executor = _queue_and_executor(request)
+    settings = get_settings()
     now = utcnow()
     job = Job(
         job_id=str(uuid.uuid4()),
@@ -149,7 +158,7 @@ async def _read_submission(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=error_body("bad_request", "payload must be an object", 400, request_id_for(request)),
         )
-    return _normalize_or_400(str(data.get("type") or ""), request), payload, _webhook_or_400(
+    return _normalize_or_400(str(data.get("type") or ""), request), payload, parse_webhook(
         data.get("webhook_url"), request
     )
 
@@ -179,11 +188,15 @@ async def _read_multipart(
             "size": len(blob),
             "sha256": hashlib.sha256(blob).hexdigest(),
         }
+        if blob:
+            payload["base64"] = base64.b64encode(blob).decode("ascii")
+            payload["filename"] = payload["file"]["filename"]
+            payload["media_type"] = payload["file"]["content_type"]
     webhook = form.get("webhook_url")
     return (
         _normalize_or_400(str(form.get("type") or ""), request),
         payload,
-        _webhook_or_400(None if webhook is None else str(webhook), request),
+        parse_webhook(None if webhook is None else str(webhook), request),
     )
 
 
@@ -212,14 +225,14 @@ def _normalize_or_400(raw: str, request: Request) -> str:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=error_body(
                 "bad_request",
-                "type must be train, video, or ocr",
+                "type must be train, video, ocr, stream, or rag",
                 400,
                 request_id_for(request),
             ),
         ) from exc
 
 
-def _webhook_or_400(value: object, request: Request) -> str | None:
+def parse_webhook(value: object, request: Request) -> str | None:
     if value is None:
         return None
     text = str(value).strip()

@@ -5,21 +5,21 @@ alwaysApply: true
 
 # AI-core target architecture
 
-Triton, vLLM/TGI, OCR, RAG, stream, and guardrails engines are not built. Do not add a second door or a second architecture. Ports stay gateway `:8088`, face `:8089`, vision `:8090`, registry+train `:8091`, console `:8092`. The Mgmt BFF on `:8093` is the only door.
+OCR, RAG, stream registration, and guardrails are BFF routes on `:8093` (ADR-014). They are honest engines: text/PDF OCR, an in-memory RAG index, a stream record, and rule checks. Do not add a second door or a second architecture. Ports stay gateway `:8088`, face `:8089`, vision `:8090`, registry+train `:8091`, console `:8092`. The Mgmt BFF on `:8093` is the only door.
 
 ## Do
 
 - Send callers through the Mgmt BFF `:8093` (`/v1/core/*`). Empty `AI_CORE_MGMT_URL` keeps the product-local engine (dual-path).
 - Heavy work (train, video, batch OCR) is `POST /v1/core/jobs` and returns `job_id`. Poll `GET /v1/core/jobs/{job_id}` or pass `webhook_url`. The queue is in-process (`JOB_QUEUE_BACKEND=memory`, worker inside the BFF). The only swap is Redis (`JOB_QUEUE_BACKEND=redis` and `python -m app.jobs.worker`). Do not add RabbitMQ or Celery beside it.
-- Video and batch OCR jobs are stub-tracked. Train is handed to registry when `JOB_TRAIN_EXECUTOR=registry`.
+- Batch OCR and RAG ingest return `job_id`. OCR reads UTF-8 and a digital PDF text layer (`pypdf`); images stay `engine=none`. RAG embeds with a local hash unless `RAG_EMBED_BACKEND=gateway`, which calls the gateway. Stream registers a source and a status job (`ingest=false`). A failed guardrail eval can block promote. Train is handed to registry when `JOB_TRAIN_EXECUTOR=registry`. Video stays status-only.
 - `X-API-Key` or Bearer resolves to `project_id`. Store key hashes only. Rate limit, token quota, and a per-project circuit breaker run on `/v1/core/*` (`CONTROLS_BACKEND=memory`; Redis is the same swap, not a second limiter).
 - Ops projects, issued keys, usage, and audit live on the BFF (`OPS_STORE_BACKEND=memory|fs|postgres`). memory is the pytest default. `postgres` (mgmt compose) is that same store: projects, hashed api_keys, usage_logs, audit logs, in-process jobs, dataset/gallery image metadata, `project_controls` (rate window, circuit breaker, spent tokens rebuilt from `usage_logs`), and `gpu_reports`. The raw key is returned once. `CONTROLS_BACKEND=memory` is the default limiter; Redis is that same swap, not a second limiter. memory and fs keep those counters in the process. Image bytes stay on the registry artifact path. Do not add a second directory or a vector DB. GPU/VRAM stays unavailable until `POST /v1/mgmt/gpu/report`.
 - Dataset and face-gallery images are `GET/POST /v1/mgmt/media` (`kind` `dataset` or `gallery`), isolated by `project_id`. Bytes use the registry artifact path (`blobs/{sha256}`). Metadata does not include the file. The Face lab gallery stays in the browser and is not the product enroll source of truth.
-- Keep Triton as a stub until Vision/Face serving is real. The LLM serving target is vLLM or TGI. Do not document those engines in `contracts/openapi.yaml` until they exist.
+- Triton and vLLM/TGI are adapter health checks on the BFF. Triton `live` stays false, and infer returns 503, until Vision/Face serving is real. vLLM/TGI chat forwards only when `LLM_SERVING_BACKEND` and the URL are set. Document that honesty in `contracts/openapi.yaml`. Do not add a Triton admin page.
 
 ## Don't
 
-- Do not add a live Triton control UI or a Triton client while serving is still a stub.
+- Do not add a live Triton control UI, and do not route vision or face detect through the Triton adapter while serving is still a stub.
 - Do not pull galleries, GraphRAG/Neo4j, ROI/PPE, CCTV, or tenant RBAC/SSO into this repo. They stay product-local until that service exists.
 - Do not store projects, embeddings, media, or jobs without `project_id`.
 

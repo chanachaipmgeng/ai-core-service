@@ -15,7 +15,7 @@ from app.core.auth import require_api_key
 from app.core.errors import error_body
 from app.core.guard import request_id_for
 from app.core.keys import KeyDirectory, ProjectPolicy, valid_project_id
-from app.ops.store import STORE_NOTE, OpsStoreSurface
+from app.ops.store import SERVICES, STORE_NOTE, OpsStoreSurface
 
 router = APIRouter(prefix="/v1/mgmt", tags=["mgmt"], dependencies=[Depends(require_api_key)])
 
@@ -188,7 +188,7 @@ async def list_keys(project_id: str, request: Request) -> dict[str, Any]:
             "name": "environment",
             "prefix": None,
             "keyHash": digest,
-            "scopes": ["gateway", "face", "vision", "registry"],
+            "scopes": list(SERVICES),
             "createdAt": None,
             "revokedAt": None,
             "source": "env",

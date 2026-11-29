@@ -1,4 +1,8 @@
-"""Job records stored under project_id. Video and OCR results are status only."""
+"""Job records stored under project_id.
+
+Video and stream results are status only. OCR and RAG jobs carry engine output
+when the payload has work to do.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,7 @@ from typing import Any
 
 ACTIVE_STATUSES = frozenset({"queued", "running"})
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
-JOB_TYPES = frozenset({"train", "video", "ocr"})
+JOB_TYPES = frozenset({"train", "video", "ocr", "stream", "rag"})
 
 
 def utcnow() -> str:
@@ -20,9 +24,30 @@ def normalize_job_type(raw: str) -> str:
     value = (raw or "").strip().lower().replace("-", "_")
     if value in {"batch_ocr", "ocr_batch"}:
         return "ocr"
+    if value == "rag_ingest":
+        return "rag"
     if value in JOB_TYPES:
         return value
     raise ValueError(raw)
+
+
+def public_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Drop raw base64 from API responses. The worker still sees the original."""
+    return _redact(copy.deepcopy(payload))
+
+
+def _redact(value: Any) -> Any:
+    if isinstance(value, dict):
+        redacted: dict[str, Any] = {}
+        for key, item in value.items():
+            if key == "base64" and isinstance(item, str):
+                redacted[key] = {"redacted": True, "chars": len(item)}
+            else:
+                redacted[key] = _redact(item)
+        return redacted
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    return value
 
 
 @dataclass
@@ -69,7 +94,7 @@ class Job:
             "project_id": self.project_id,
             "type": self.type,
             "status": self.status,
-            "payload": copy.deepcopy(self.payload),
+            "payload": public_payload(self.payload),
             "webhook_url": self.webhook_url,
             "result": copy.deepcopy(self.result) if self.result is not None else None,
             "error": self.error,
@@ -80,13 +105,14 @@ class Job:
     def to_json(self) -> str:
         import json
 
-        return json.dumps(
-            {
-                **self.to_public(),
-                "webhook_sent": self.webhook_sent,
-                "worker_active": self.worker_active,
-            }
-        )
+        data = {
+            **self.to_public(),
+            "webhook_sent": self.webhook_sent,
+            "worker_active": self.worker_active,
+        }
+        # Redis keeps the raw payload so a worker can still read base64.
+        data["payload"] = self.payload
+        return json.dumps(data)
 
     @classmethod
     def from_json(cls, raw: str) -> Job:

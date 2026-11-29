@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import health, jobs, media, mgmt, ops, proxy
+from app.api.v1 import guardrails, health, inference, jobs, media, mgmt, ocr, ops, proxy, rag, stream
 from app.core.controls import build_controls
 from app.core.guard import (
     TokenCostError,
@@ -76,7 +76,8 @@ app = FastAPI(
     version="0.10.0",
     description=(
         "Ops Console BFF: status, reverse proxy, async jobs, per-project limits, "
-        "projects, audit, and project-scoped dataset and gallery images"
+        "projects, audit, and project-scoped dataset and gallery images, plus OCR, RAG, "
+        "stream status, guardrails, and inference adapters"
     ),
     lifespan=lifespan,
 )
@@ -198,6 +199,11 @@ app.include_router(mgmt.router)
 app.include_router(ops.router)
 app.include_router(media.router)
 app.include_router(jobs.router)
+app.include_router(ocr.router)
+app.include_router(rag.router)
+app.include_router(stream.router)
+app.include_router(guardrails.router)
+app.include_router(inference.router)
 app.include_router(proxy.router)
 
 

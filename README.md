@@ -9,11 +9,11 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/vision` | **8090** | `vision-inference` — YOLO detect / batch / models |
 | `apps/registry` | **8091** | `model-registry` + train (`stub` \| `ultralytics`) + store (`mock` \| `fs` \| `s3`) |
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
-| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/{process}` proxy, async jobs, per-project limits, projects, usage, audit, dataset/gallery images |
+| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/*` proxy, jobs, OCR, RAG, stream status, guardrails, inference adapters, projects, usage, audit, dataset/gallery images |
 
 OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.10.0).
 
-- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**, Postgres ops store **012**, dataset/gallery images **013**)
+- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**, Postgres ops store **012**, dataset/gallery images **013**, target services **014**)
 
 **Product locals stay:** IVAP / Sentinel / Portfolio keep their engines; cutover is opt-in via `AI_CORE_*_URL` flags.
 
@@ -44,13 +44,47 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 - `GET /v1/mgmt/status` — parallel health/ready  
 - `GET /v1/mgmt/catalog` — `AI_CORE_*_URL` hints  
 - `/v1/core/{gateway|face|vision|registry}/…` — reverse proxy  
-- `POST /v1/core/jobs` → `job_id`, poll `GET /v1/core/jobs/{job_id}` (train handoff; video and batch OCR are stubs)  
+- `POST /v1/core/jobs` → `job_id`, poll `GET /v1/core/jobs/{job_id}` (train handoff; OCR and RAG run when the payload has work; video and stream are status only)  
+- `POST /v1/core/ocr` and `POST /v1/core/ocr/batch` — text and digital PDF text. Batch returns `job_id`  
+- `POST /v1/core/rag/documents`, `/query`, and `/ingest` — chunk, embed, rerank inside `project_id`  
+- `POST /v1/core/stream/sources` — register RTSP, WebRTC, or audio, then a status job  
+- `POST /v1/core/guardrails/check` and `/eval` — rules, and a failed eval can block promote  
+- `GET /v1/core/inference/health` — Triton stays `live: false`; vLLM/TGI chat forwards only when configured  
 - `/v1/core/*` — `X-API-Key` or Bearer bound to `project_id`, plus rate limit, token quota, and a per-project circuit breaker  
-- `POST /v1/mgmt/projects` and `POST /v1/mgmt/projects/{id}/keys` — service key. The raw key is returned once; the store keeps sha256. Scopes are gateway, face, vision, registry  
+- `POST /v1/mgmt/projects` and `POST /v1/mgmt/projects/{id}/keys` — service key. The raw key is returned once; the store keeps sha256. Scopes are gateway, face, vision, registry, ocr, rag, stream, guardrails, inference  
 - `GET /v1/mgmt/usage` and `GET /v1/mgmt/audit?project_id=` — requests, tokens, average latency, and the call log  
 - `GET /v1/mgmt/gpu` — unavailable until `POST /v1/mgmt/gpu/report` (same honesty as train worker reports)  
 - `GET/POST /v1/mgmt/media` — training images (`kind=dataset`) and an ops face gallery (`kind=gallery`) for one `project_id`. Bytes use the registry artifact path. Metadata is the ops store. This is not the product gallery.
-- `OPS_STORE_BACKEND=memory` (default, pytest), `fs`, or `postgres`. The mgmt compose file starts Postgres and sets `postgres`. That database holds projects, hashed keys, usage logs, audit logs, in-process jobs, image metadata, the rate window, the spent-token counter (rebuilt from usage on startup), the circuit breaker, and GPU reports. memory and fs keep the rate window, spent tokens, and circuit breaker in the BFF process
+- `OPS_STORE_BACKEND=memory` (default, pytest), `fs`, or `postgres`. The mgmt compose file starts Postgres and sets `postgres`. That database holds projects, hashed keys, usage logs, audit logs, in-process jobs, image metadata, the rate window, the spent-token counter (rebuilt from usage on startup), the circuit breaker, and GPU reports. memory and fs keep the rate window, spent tokens, and circuit breaker in the BFF process. The RAG index, stream sources, and guardrail evals stay in process memory on every backend
+
+## What is a real call
+
+| Call | What runs |
+|---|---|
+| OCR text and multipart text | UTF-8 decode |
+| OCR PDF | `pypdf` text layer |
+| OCR `url` | HTTP GET, then the same reader |
+| RAG hash embed, chunk, rerank | Local token hash and cosine plus lexical overlap |
+| RAG `RAG_EMBED_BACKEND=gateway` | HTTP `POST` to the gateway `/v1/embeddings`. A failure is returned as-is |
+| Guardrail check and eval | Email, phone, Luhn, Thai-id checksum, and injection phrases |
+| Promote after a failed blocking eval | The BFF returns 409 and does not call registry |
+| Inference health with a URL set | HTTP probe of that endpoint |
+| `POST /v1/core/inference/llm/chat` when vLLM or TGI is configured | HTTP forward to `/v1/chat/completions` |
+
+## What stays a stub
+
+| Surface | What it does not do |
+|---|---|
+| Image and scanned PDF OCR | No pixel model. `engine` is `none` or the PDF has an empty text layer. `pixel_ocr` is false |
+| OCR job with no document | Status only |
+| Video job | Status only |
+| Stream source and its job | No RTSP, WebRTC, or STT session. `ingest` is false |
+| RAG index | Process memory. Not a vector database and not GraphRAG |
+| Hash embeddings | Not a neural model. `live_model` is false |
+| Guardrails | Rules only. `model_invoked` is false |
+| Triton adapter | Health can show a configured endpoint answered. `live` stays false. Infer returns 503 |
+| vLLM/TGI with no URL | `available` is false. No local completion is invented |
+| Face and vision serving | Still the in-process engines. Detect is not routed through Triton |
 
 ## Quick start — registry (mock + stub train)
 

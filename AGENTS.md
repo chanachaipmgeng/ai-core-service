@@ -12,7 +12,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/vision` | FastAPI process (YOLO detect / batch / models) on **:8090** |
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
-| `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, per-project limits, projects/keys/usage/audit, dataset/gallery images) |
+| `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, OCR, RAG, stream status, guardrails, inference adapters, per-project limits, projects/keys/usage/audit, dataset/gallery images). No extra public port |
 | `contracts/openapi.yaml` | HTTP contract SoT (v0.10.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
@@ -42,7 +42,8 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   (GPU fields stay empty until a worker reports). Ops dataset and face-gallery
   images are project-scoped artifacts (`/v1/mgmt/media`), not GraphRAG and not
   the product gallery source of truth. The Face lab list stays in the browser.
-- Triton in core remains stub-only (ADR-008)
+- Triton in core remains stub-only (ADR-008). The BFF adapter may probe a configured URL and still reports `live: false` (ADR-014). Do not route vision or face detect through it
+- OCR, RAG, stream registration, and guardrails are BFF routes under `/v1/core/*` (ADR-014). They are not new processes. RAG is an in-memory index, not GraphRAG. Stream does not ingest CCTV
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo
 

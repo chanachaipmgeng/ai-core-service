@@ -31,6 +31,10 @@ When `OPS_STORE_BACKEND=memory` (pytest) or `fs`:
 - Rate-limit window, spent-token counter, and circuit breaker stay in the process (`CONTROLS_BACKEND=memory`) or in Redis. A memory or fs restart admits requests again until the in-memory counter reaches the quota. Usage totals on `fs` still include the earlier calls.
 - GPU reports stay in the process on `memory`. `fs` still writes them into `ops.json`.
 
+On every backend, including postgres:
+
+- RAG chunk embeddings, stream source registrations, and guardrail eval results stay in the BFF process and are filtered by `project_id`. Do not add a vector extension or another table set for them.
+
 ## Example
 
 Do: on postgres, rebuild `tokens_used` from `SUM(usage_logs.tokens)` at startup, and keep the sha256 key hash.

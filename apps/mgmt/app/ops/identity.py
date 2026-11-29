@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from app.core.keys import KeyDirectory
+from app.jobs.models import normalize_job_type
 from app.ops.store import SERVICES, OpsStoreSurface
 
 ALL_SCOPES = frozenset(SERVICES)
@@ -53,16 +54,27 @@ def resolve_caller(raw_key: str, directory: KeyDirectory, store: OpsStoreSurface
 
 
 def required_scope(path: str, method: str, job_type: str | None) -> str | None:
-    """Service segment of /v1/core/{service}. Train jobs need registry. Video/OCR stubs do not."""
+    """Service segment of /v1/core/{service}.
+
+    Train jobs need registry. RAG ingest needs rag. Video, stream status, and
+    OCR jobs stay unscoped so an existing project key can still enqueue them.
+    The OCR, stream, guardrail, and inference routes require their own scope.
+    """
     parts = [part for part in path.split("/") if part]
     if len(parts) < 3 or parts[0] != "v1" or parts[1] != "core":
         return None
     service = parts[2]
     if service in ALL_SCOPES:
         return service
-    if service == "jobs" and method.upper() == "POST" and len(parts) == 3:
-        if (job_type or "").strip().lower() == "train":
+    if service == "jobs" and method.upper() == "POST" and len(parts) == 3 and job_type:
+        try:
+            kind = normalize_job_type(job_type)
+        except ValueError:
+            return None
+        if kind == "train":
             return "registry"
+        if kind == "rag":
+            return "rag"
     return None
 
 

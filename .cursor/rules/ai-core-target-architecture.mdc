@@ -1,0 +1,27 @@
+---
+description: ai-core target for the whole repo. Single door is the Mgmt BFF on :8093. New heavy work returns job_id. Isolate by project_id. Keep galleries, GraphRAG, ROI-PPE, CCTV, and tenant RBAC out of core.
+alwaysApply: true
+---
+
+# AI-core target architecture
+
+The blueprint is not built and is not `contracts/openapi.yaml`. Do not add a second door or a second architecture. Ports stay gateway `:8088`, face `:8089`, vision `:8090`, registry+train `:8091`, console `:8092`.
+
+## Do
+
+- Send callers through the Mgmt BFF `:8093` (`/v1/core/*`). Empty `AI_CORE_MGMT_URL` keeps the product-local engine (dual-path).
+- Return `job_id` for new heavy work (train, video, batch OCR). The caller polls `GET` or registers a webhook. When a queue is built, pick Redis+Celery or RabbitMQ, not both.
+- Bind `X-API-Key` or Bearer to `project_id`. Put rate limit, token quota, and the circuit breaker on the BFF. Accept URL, base64, or multipart.
+- Keep Triton as the ADR-008 stub until Vision/Face serving is real. The LLM serving target is vLLM or TGI.
+
+## Don't
+
+- Do not add a live Triton control UI or a Triton client while serving is still a stub.
+- Do not pull galleries, GraphRAG/Neo4j, ROI/PPE, CCTV, or tenant RBAC/SSO into this repo. They stay product-local until that service exists.
+- Do not store projects, embeddings, media, or jobs without `project_id`.
+
+## Example
+
+Do: accept batch OCR on `:8093`, return `job_id`, and store the result under that key's `project_id`.
+
+Don't: add `POST /v1/galleries` or a Triton admin page in `apps/console`.

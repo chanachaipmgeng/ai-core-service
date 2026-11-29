@@ -61,7 +61,7 @@ def postgres_url() -> Iterator[str]:
 
 
 @contextmanager
-def _client(monkeypatch: pytest.MonkeyPatch, url: str) -> Iterator[TestClient]:
+def _client(monkeypatch: pytest.MonkeyPatch, url: str, **extra: str) -> Iterator[TestClient]:
     values = {
         "CORE_API_KEYS": "test-mgmt-key",
         "GATEWAY_URL": "http://gw.test",
@@ -75,6 +75,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, url: str) -> Iterator[TestClient]:
         "OPS_DATABASE_URL": url,
         "PROJECT_API_KEYS": "",
     }
+    values.update(extra)
     for key, value in values.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
@@ -143,6 +144,15 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
         )
         assert reported.status_code == 200
         assert client.get("/v1/mgmt/gpu", headers=SERVICE).json()["available"] is True
+        uploaded = client.post(
+            "/v1/mgmt/media",
+            headers=SERVICE,
+            data={"projectId": "acme", "kind": "gallery", "label": "Ada"},
+            files={"file": ("face.png", b"\x89PNG\r\n\x1a\nface", "image/png")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        image_id = uploaded.json()["imageId"]
+        assert uploaded.json()["storageUri"].startswith("mock://blobs/")
 
     with psycopg.connect(postgres_url, connect_timeout=3) as conn:
         tables = {
@@ -154,7 +164,16 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
                 """
             ).fetchall()
         }
-        assert tables == {"projects", "api_keys", "usage_logs", "audit_logs", "jobs"}
+        assert tables == {
+            "projects",
+            "api_keys",
+            "usage_logs",
+            "audit_logs",
+            "jobs",
+            "media_images",
+            "project_controls",
+            "gpu_reports",
+        }
         columns = {
             table: {row[0] for row in conn.execute(
                 """
@@ -163,12 +182,40 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
                 """,
                 (table,),
             ).fetchall()}
-            for table in ("projects", "api_keys", "usage_logs", "jobs")
+            for table in ("projects", "api_keys", "usage_logs", "jobs", "project_controls", "gpu_reports")
         }
         assert {"id", "name", "status", "quota_config"} <= columns["projects"]
         assert {"project_id", "key_hash", "scopes", "rate_limit", "expires_at"} <= columns["api_keys"]
         assert "project_id" in columns["usage_logs"]
         assert {"job_id", "project_id", "status", "payload"} <= columns["jobs"]
+        media_types = {
+            row[0]
+            for row in conn.execute(
+                """
+                SELECT data_type FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = 'media_images'
+                """
+            ).fetchall()
+        }
+        assert "bytea" not in media_types
+        stored_image = conn.execute(
+            "SELECT project_id, kind, label, storage_uri FROM media_images WHERE image_id = %s",
+            (image_id,),
+        ).fetchone()
+        assert stored_image[0] == "acme"
+        assert stored_image[1] == "gallery"
+        assert stored_image[2] == "Ada"
+        assert stored_image[3].startswith("mock://blobs/")
+        assert {
+            "project_id",
+            "tokens_used",
+            "window_start",
+            "window_count",
+            "failures",
+            "state",
+            "opened_at",
+        } <= columns["project_controls"]
+        assert {"worker_id", "gpu", "detail", "reported_at"} <= columns["gpu_reports"]
         project = conn.execute("SELECT status, quota_config FROM projects WHERE id = 'acme'").fetchone()
         assert project[0] == "active"
         assert project[1]["tokenQuota"] == 50
@@ -179,16 +226,30 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
         job = conn.execute("SELECT project_id, status FROM jobs WHERE job_id = %s", (job_id,)).fetchone()
         assert job[0] == "acme"
         assert job[1] == "succeeded"
+        gpu = conn.execute("SELECT gpu->>'name' FROM gpu_reports WHERE worker_id = 'gpu-0'").fetchone()
+        assert gpu[0] == "T4"
         extensions = {row[0] for row in conn.execute("SELECT extname FROM pg_extension").fetchall()}
         assert "vector" not in extensions
         assert conn.execute("SELECT to_regclass('gpu')").fetchone()[0] is None
+        assert conn.execute("SELECT to_regclass('gpu_reports')").fetchone()[0] is not None
 
     with _client(monkeypatch, postgres_url) as client:
         again = client.get(f"/v1/core/jobs/{job_id}", headers={"X-API-Key": secret})
         assert again.status_code == 200, again.text
         assert again.json()["job_id"] == job_id
         assert again.json()["status"] == "succeeded"
-        assert client.get("/v1/mgmt/gpu", headers=SERVICE).json()["available"] is False
+        gpu_body = client.get("/v1/mgmt/gpu", headers=SERVICE).json()
+        assert gpu_body["available"] is True
+        worker = next(item for item in gpu_body["workers"] if item["workerId"] == "gpu-0")
+        assert worker["gpu"]["name"] == "T4"
+        assert worker["gpu"]["memoryUsedMb"] == 8
+        kept_media = client.get(
+            "/v1/mgmt/media",
+            headers=SERVICE,
+            params={"project_id": "acme", "kind": "gallery"},
+        )
+        assert kept_media.status_code == 200, kept_media.text
+        assert [item["imageId"] for item in kept_media.json()["items"]] == [image_id]
         kept = client.get("/v1/mgmt/usage", headers=SERVICE, params={"project_id": "acme"})
         assert kept.json()["items"][0]["requests"] >= 1
         blocked = client.post(
@@ -199,7 +260,8 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
         assert blocked.status_code == 403
 
 
-def test_quota_counter_resets_but_usage_log_remains(monkeypatch: pytest.MonkeyPatch, postgres_url: str):
+def test_spent_quota_is_rebuilt_from_usage_after_restart(monkeypatch: pytest.MonkeyPatch, postgres_url: str):
+    psycopg = pytest.importorskip("psycopg")
     with _client(monkeypatch, postgres_url) as client:
         created = client.post(
             "/v1/mgmt/projects",
@@ -220,12 +282,115 @@ def test_quota_counter_resets_but_usage_log_remains(monkeypatch: pytest.MonkeyPa
         assert second.status_code == 429
         assert _code(second) == "quota_exceeded"
         before = client.get("/v1/mgmt/usage", headers=SERVICE, params={"project_id": "quota"})
-        spent = before.json()["items"][0]["requests"]
-        assert spent >= 2
+        usage = before.json()["items"][0]
+        assert usage["requests"] >= 2
+        assert usage["tokens"] == 1
+
+    with psycopg.connect(postgres_url, connect_timeout=3) as conn:
+        conn.execute("UPDATE project_controls SET tokens_used = 0 WHERE project_id = 'quota'")
 
     with _client(monkeypatch, postgres_url) as client:
         kept = client.get("/v1/mgmt/usage", headers=SERVICE, params={"project_id": "quota"})
-        assert kept.json()["items"][0]["requests"] == spent
+        assert kept.json()["items"][0]["requests"] == usage["requests"]
+        assert kept.json()["items"][0]["tokens"] == 1
+        with psycopg.connect(postgres_url, connect_timeout=3) as conn:
+            rebuilt = conn.execute(
+                "SELECT tokens_used FROM project_controls WHERE project_id = 'quota'"
+            ).fetchone()
+            assert rebuilt[0] == 1
         third = client.post("/v1/core/jobs", headers={"X-API-Key": secret}, json={"type": "ocr"})
-        assert third.status_code == 202, third.text
-        assert third.headers["X-Quota-Remaining"] == "0"
+        assert third.status_code == 429
+        assert _code(third) == "quota_exceeded"
+
+
+def test_rate_window_survives_restart(monkeypatch: pytest.MonkeyPatch, postgres_url: str):
+    with _client(monkeypatch, postgres_url) as client:
+        created = client.post(
+            "/v1/mgmt/projects",
+            headers=SERVICE,
+            json={"projectId": "rate", "name": "Rate", "rateLimitPerMin": 1, "tokenQuota": 1000},
+        )
+        assert created.status_code == 201, created.text
+        secret = client.post(
+            "/v1/mgmt/projects/rate/keys",
+            headers=SERVICE,
+            json={"name": "lab", "scopes": ["gateway"]},
+        ).json()["key"]
+        headers = {"X-API-Key": secret}
+        first = client.get("/v1/core/gateway/health", headers=headers)
+        assert first.status_code == 502
+        second = client.get("/v1/core/gateway/health", headers=headers)
+        assert second.status_code == 429
+        assert _code(second) == "rate_limited"
+
+    with _client(monkeypatch, postgres_url) as client:
+        third = client.get("/v1/core/gateway/health", headers={"X-API-Key": secret})
+        assert third.status_code == 429
+        assert _code(third) == "rate_limited"
+
+
+def test_circuit_breaker_survives_restart(monkeypatch: pytest.MonkeyPatch, postgres_url: str):
+    with _client(
+        monkeypatch,
+        postgres_url,
+        BREAKER_FAILURE_THRESHOLD="1",
+        BREAKER_RECOVERY_SECONDS="300",
+    ) as client:
+        created = client.post(
+            "/v1/mgmt/projects",
+            headers=SERVICE,
+            json={"projectId": "breaker", "name": "Breaker", "rateLimitPerMin": 1000, "tokenQuota": 1000},
+        )
+        assert created.status_code == 201, created.text
+        secret = client.post(
+            "/v1/mgmt/projects/breaker/keys",
+            headers=SERVICE,
+            json={"name": "lab", "scopes": ["gateway"]},
+        ).json()["key"]
+        headers = {"X-API-Key": secret}
+        failed = client.get("/v1/core/gateway/health", headers=headers)
+        assert failed.status_code == 502
+        opened = client.get("/v1/core/gateway/health", headers=headers)
+        assert opened.status_code == 503
+        assert _code(opened) == "circuit_open"
+
+    with _client(
+        monkeypatch,
+        postgres_url,
+        BREAKER_FAILURE_THRESHOLD="1",
+        BREAKER_RECOVERY_SECONDS="300",
+    ) as client:
+        still = client.get("/v1/core/gateway/health", headers={"X-API-Key": secret})
+        assert still.status_code == 503
+        assert _code(still) == "circuit_open"
+
+
+def test_inflight_and_half_open_probe_reset_on_startup(monkeypatch: pytest.MonkeyPatch, postgres_url: str):
+    psycopg = pytest.importorskip("psycopg")
+    with _client(monkeypatch, postgres_url, BREAKER_MAX_INFLIGHT="1") as client:
+        created = client.post(
+            "/v1/mgmt/projects",
+            headers=SERVICE,
+            json={"projectId": "inflight", "name": "Inflight", "rateLimitPerMin": 1000, "tokenQuota": 1000},
+        )
+        assert created.status_code == 201, created.text
+        secret = client.post(
+            "/v1/mgmt/projects/inflight/keys",
+            headers=SERVICE,
+            json={"name": "lab", "scopes": ["gateway", "vision"]},
+        ).json()["key"]
+        admitted = client.post("/v1/core/jobs", headers={"X-API-Key": secret}, json={"type": "ocr"})
+        assert admitted.status_code == 202, admitted.text
+
+    with psycopg.connect(postgres_url, connect_timeout=3) as conn:
+        conn.execute(
+            """
+            UPDATE project_controls
+            SET inflight = 1, state = 'half_open', probe = TRUE, failures = 1, opened_at = NOW()
+            WHERE project_id = 'inflight'
+            """
+        )
+
+    with _client(monkeypatch, postgres_url, BREAKER_MAX_INFLIGHT="1") as client:
+        probed = client.get("/v1/core/gateway/health", headers={"X-API-Key": secret})
+        assert probed.status_code == 502, probed.text

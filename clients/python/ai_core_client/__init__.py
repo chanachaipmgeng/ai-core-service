@@ -375,6 +375,32 @@ class AiCoreClient:
     def report_ops_gpu(self, body: dict[str, Any]) -> dict[str, Any]:
         return self._client.post(f"{self.mgmt_base_url}/v1/mgmt/gpu/report", json=body).raise_for_status().json()
 
+    def list_ops_media(self, project_id: str, kind: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"project_id": project_id}
+        if kind:
+            params["kind"] = kind
+        return self._client.get(f"{self.mgmt_base_url}/v1/mgmt/media", params=params).raise_for_status().json()
+
+    def upload_ops_media(
+        self,
+        project_id: str,
+        kind: str,
+        filename: str,
+        data: bytes,
+        *,
+        content_type: str = "image/jpeg",
+        label: str = "",
+    ) -> dict[str, Any]:
+        return (
+            self._client.post(
+                f"{self.mgmt_base_url}/v1/mgmt/media",
+                data={"projectId": project_id, "kind": kind, "label": label},
+                files={"file": (filename, data, content_type)},
+            )
+            .raise_for_status()
+            .json()
+        )
+
 
 class AsyncAiCoreClient:
     def __init__(
@@ -544,5 +570,31 @@ class AsyncAiCoreClient:
 
     async def report_ops_gpu(self, body: dict[str, Any]) -> dict[str, Any]:
         resp = await self._client.post(f"{self.mgmt_base_url}/v1/mgmt/gpu/report", json=body)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def list_ops_media(self, project_id: str, kind: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"project_id": project_id}
+        if kind:
+            params["kind"] = kind
+        resp = await self._client.get(f"{self.mgmt_base_url}/v1/mgmt/media", params=params)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def upload_ops_media(
+        self,
+        project_id: str,
+        kind: str,
+        filename: str,
+        data: bytes,
+        *,
+        content_type: str = "image/jpeg",
+        label: str = "",
+    ) -> dict[str, Any]:
+        resp = await self._client.post(
+            f"{self.mgmt_base_url}/v1/mgmt/media",
+            data={"projectId": project_id, "kind": kind, "label": label},
+            files={"file": (filename, data, content_type)},
+        )
         resp.raise_for_status()
         return resp.json()

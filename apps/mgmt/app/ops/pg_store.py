@@ -1,8 +1,11 @@
-"""Postgres OpsStore. Same methods as the memory store. GPU reports stay in memory.
+"""Postgres OpsStore. Same methods as the memory store.
 
-Tables: projects, api_keys (sha256 only), usage_logs, audit_logs.
+Tables: projects, api_keys (sha256 only), usage_logs, audit_logs, media_images,
+project_controls, gpu_reports. ``media_images`` is metadata only (no file bytes).
+Bytes stay on the registry artifact path.
 In-process jobs are written by ``PostgresJobQueue``, not by this class.
-Rate-limit counters stay in ``CONTROLS_BACKEND`` and are not rebuilt from usage_logs.
+``rebuild_control_state`` sets ``tokens_used`` from ``SUM(usage_logs.tokens)`` and
+clears in-flight slots. ``CONTROLS_BACKEND=redis`` does not call that method.
 """
 
 from __future__ import annotations
@@ -14,9 +17,17 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.keys import KeyDirectory, ProjectPolicy, valid_project_id
-from app.ops.pg import connect, isoformat_z, jsonb
+from app.ops.control_state import control_values, runtime_from_row
+from app.ops.pg import connect, isoformat_z, jsonb, parse_ts
 from app.ops.schema import ensure_schema
-from app.ops.store import AUDIT_CAP, _clean_name, _normalize_scopes, assemble_gpu_snapshot
+from app.ops.store import (
+    AUDIT_CAP,
+    MEDIA_CAP,
+    _clean_name,
+    _new_image,
+    _normalize_scopes,
+    assemble_gpu_snapshot,
+)
 
 _ZERO_USAGE = {"requests": 0, "tokens": 0, "latencyMsSum": 0, "errors": 0}
 
@@ -25,7 +36,6 @@ class PostgresOpsStore:
     def __init__(self, url: str) -> None:
         self.backend = "postgres"
         self._lock = threading.Lock()
-        self._gpu: dict[str, dict] = {}
         self._conn = connect(url)
         try:
             ensure_schema(self._conn)
@@ -344,24 +354,231 @@ class PostgresOpsStore:
 
         return self._run(read)
 
+    def rebuild_control_state(self) -> None:
+        """Spent quota becomes SUM(usage_logs.tokens). In-flight slots die with the process."""
+
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO project_controls (project_id, tokens_used)
+                SELECT project_id, COALESCE(SUM(tokens), 0)::int
+                FROM usage_logs
+                GROUP BY project_id
+                ON CONFLICT (project_id) DO UPDATE
+                SET tokens_used = EXCLUDED.tokens_used,
+                    inflight = 0,
+                    probe = FALSE
+                """
+            )
+            conn.execute(
+                """
+                UPDATE project_controls
+                SET tokens_used = 0,
+                    inflight = 0,
+                    probe = FALSE
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM usage_logs
+                    WHERE usage_logs.project_id = project_controls.project_id
+                )
+                """
+            )
+
+        self._run(write)
+
+    def mutate_control(self, project_id: str, step):
+        """Read-modify-write one project's rate window and breaker under a row lock."""
+
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO project_controls (project_id) VALUES (%s)
+                ON CONFLICT (project_id) DO NOTHING
+                """,
+                (project_id,),
+            )
+            row = conn.execute(
+                "SELECT * FROM project_controls WHERE project_id = %s FOR UPDATE",
+                (project_id,),
+            ).fetchone()
+            updated, extra = step(runtime_from_row(row))
+            values = control_values(updated)
+            values["project_id"] = project_id
+            conn.execute(
+                """
+                UPDATE project_controls SET
+                    tokens_used = %(tokens_used)s,
+                    window_start = %(window_start)s,
+                    window_count = %(window_count)s,
+                    inflight = %(inflight)s,
+                    failures = %(failures)s,
+                    state = %(state)s,
+                    opened_at = %(opened_at)s,
+                    probe = %(probe)s
+                WHERE project_id = %(project_id)s
+                """,
+                values,
+            )
+            return extra
+
+        return self._run(write)
+
     def report_gpu(self, worker_id: str, gpu: dict | None, detail: str | None) -> dict:
+        reported_at = datetime.now(timezone.utc)
         row = {
             "workerId": worker_id,
             "gpu": gpu,
-            "reportedAt": isoformat_z(datetime.now(timezone.utc)),
+            "reportedAt": isoformat_z(reported_at),
             "detail": detail,
         }
-        with self._lock:
-            self._gpu[worker_id] = row
+
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO gpu_reports (worker_id, gpu, detail, reported_at)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (worker_id) DO UPDATE SET
+                    gpu = EXCLUDED.gpu,
+                    detail = EXCLUDED.detail,
+                    reported_at = EXCLUDED.reported_at
+                """,
+                (worker_id, jsonb(gpu) if gpu is not None else None, detail, reported_at),
+            )
             return dict(row)
 
+        return self._run(write)
+
     def gpu_snapshot(self) -> dict:
-        with self._lock:
-            reported = [dict(row) for row in self._gpu.values()]
-        return assemble_gpu_snapshot(reported)
+        def read(conn):
+            rows = conn.execute(
+                "SELECT worker_id, gpu, detail, reported_at FROM gpu_reports ORDER BY worker_id"
+            ).fetchall()
+            reported = [
+                {
+                    "workerId": row["worker_id"],
+                    "gpu": row["gpu"],
+                    "reportedAt": isoformat_z(row["reported_at"]),
+                    "detail": row["detail"],
+                }
+                for row in rows
+            ]
+            return assemble_gpu_snapshot(reported)
+
+        return self._run(read)
+
+    def add_image(
+        self,
+        *,
+        project_id: str,
+        kind: str,
+        label: str,
+        filename: str,
+        content_type: str,
+        sha256: str,
+        storage_uri: str,
+        size: int,
+    ) -> dict:
+        row = _new_image(
+            project_id=project_id,
+            kind=kind,
+            label=label,
+            filename=filename,
+            content_type=content_type,
+            sha256=sha256,
+            storage_uri=storage_uri,
+            size=size,
+        )
+
+        def write(conn):
+            existing = conn.execute("SELECT id FROM projects WHERE id = %s", (project_id,)).fetchone()
+            if existing is None:
+                raise ValueError(f"Project {project_id} is not in the ops store")
+            owned = conn.execute(
+                "SELECT COUNT(*) AS n FROM media_images WHERE project_id = %s",
+                (project_id,),
+            ).fetchone()
+            if int(owned["n"]) >= MEDIA_CAP:
+                raise ValueError(f"Project {project_id} already has {MEDIA_CAP} images")
+            conn.execute(
+                """
+                INSERT INTO media_images (
+                    image_id, project_id, kind, label, filename, content_type,
+                    sha256, storage_uri, size_bytes, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    row["imageId"],
+                    project_id,
+                    row["kind"],
+                    row["label"],
+                    row["filename"],
+                    row["contentType"],
+                    row["sha256"],
+                    row["storageUri"],
+                    row["bytes"],
+                    parse_ts(row["createdAt"]),
+                ),
+            )
+            stored = conn.execute(
+                "SELECT * FROM media_images WHERE image_id = %s",
+                (row["imageId"],),
+            ).fetchone()
+            return _image(stored)
+
+        return self._run(write)
+
+    def list_images(self, project_id: str, kind: str | None) -> list[dict]:
+        def read(conn):
+            if kind:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM media_images
+                    WHERE project_id = %s AND kind = %s
+                    ORDER BY created_at DESC
+                    """,
+                    (project_id, kind),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM media_images
+                    WHERE project_id = %s
+                    ORDER BY created_at DESC
+                    """,
+                    (project_id,),
+                ).fetchall()
+            return [_image(row) for row in rows]
+
+        return self._run(read)
+
+    def get_image(self, image_id: str, project_id: str) -> dict | None:
+        def read(conn):
+            row = conn.execute(
+                "SELECT * FROM media_images WHERE image_id = %s AND project_id = %s",
+                (image_id, project_id),
+            ).fetchone()
+            return _image(row) if row else None
+
+        return self._run(read)
+
+    def delete_image(self, image_id: str, project_id: str) -> dict | None:
+        def write(conn):
+            row = conn.execute(
+                "SELECT * FROM media_images WHERE image_id = %s AND project_id = %s",
+                (image_id, project_id),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "DELETE FROM media_images WHERE image_id = %s AND project_id = %s",
+                (image_id, project_id),
+            )
+            return _image(row)
+
+        return self._run(write)
 
     def contains_secret(self, secret: str) -> bool:
-        """True when a raw key leaked into Postgres or the in-memory GPU snapshot."""
+        """True when a raw key leaked into a Postgres column. Tests use this."""
         if not secret:
             return False
         needle = secret
@@ -398,11 +615,29 @@ class PostgresOpsStore:
                            OR strpos(path, %(s)s) > 0
                     )
                     OR EXISTS (
+                        SELECT 1 FROM media_images
+                        WHERE strpos(label, %(s)s) > 0
+                           OR strpos(filename, %(s)s) > 0
+                           OR strpos(storage_uri, %(s)s) > 0
+                           OR strpos(sha256, %(s)s) > 0
+                    )
+                    OR EXISTS (
                         SELECT 1 FROM jobs
                         WHERE strpos(payload::text, %(s)s) > 0
                            OR strpos(COALESCE(result::text, ''), %(s)s) > 0
                            OR strpos(COALESCE(error, ''), %(s)s) > 0
                            OR strpos(COALESCE(webhook_url, ''), %(s)s) > 0
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM gpu_reports
+                        WHERE strpos(COALESCE(gpu::text, ''), %(s)s) > 0
+                           OR strpos(COALESCE(detail, ''), %(s)s) > 0
+                           OR strpos(worker_id, %(s)s) > 0
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM project_controls
+                        WHERE strpos(project_id, %(s)s) > 0
+                           OR strpos(state, %(s)s) > 0
                     )
                 AS leaked
                 """,
@@ -410,9 +645,7 @@ class PostgresOpsStore:
             ).fetchone()
             return bool(found["leaked"])
 
-        if self._run(read):
-            return True
-        return needle in str(self._gpu)
+        return self._run(read)
 
 
 def _project(row: dict) -> dict:
@@ -480,6 +713,21 @@ def _usage(row: dict) -> dict:
         "tokens": int(row["tokens"]),
         "avgLatencyMs": avg,
         "errors": int(row["errors"]),
+    }
+
+
+def _image(row: dict) -> dict:
+    return {
+        "imageId": row["image_id"],
+        "projectId": row["project_id"],
+        "kind": row["kind"],
+        "label": row["label"] or "",
+        "filename": row["filename"],
+        "contentType": row["content_type"],
+        "sha256": row["sha256"],
+        "storageUri": row["storage_uri"],
+        "bytes": int(row["size_bytes"]),
+        "createdAt": isoformat_z(row["created_at"]),
     }
 
 

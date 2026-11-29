@@ -1,4 +1,4 @@
-# ADR-013 — OCR, RAG, stream status, guardrails, and inference adapters
+# ADR-014 — OCR, RAG, stream status, guardrails, and inference adapters
 
 ## Status
 
@@ -6,7 +6,7 @@ Accepted (2026-11-29)
 
 ## Context
 
-The Mgmt BFF already accepts jobs, binds `X-API-Key` or Bearer to `project_id`, and stores ops rows. Callers still had no document, retrieval, stream, or guardrail surface, and no honest place to ask whether Triton or vLLM is configured. ADR-008 keeps Triton as a stub. ADR-012 already persists projects, key hashes, usage, audit, and in-process jobs in Postgres. This slice does not add another database, a vector extension, a gallery, or a new public port.
+The Mgmt BFF already accepts jobs, binds `X-API-Key` or Bearer to `project_id`, and stores ops rows. Callers still had no document, retrieval, stream, or guardrail surface, and no honest place to ask whether Triton or vLLM is configured. ADR-008 keeps Triton as a stub. ADR-012 persists projects, key hashes, usage, audit, in-process jobs, project controls, and GPU reports. ADR-013 persists ops dataset and gallery metadata. This slice does not add another database, a vector extension, or a new public port.
 
 ## Decision
 

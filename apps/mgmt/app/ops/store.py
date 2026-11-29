@@ -1,10 +1,13 @@
-"""Projects, hashed API keys, usage counters, audit rows, and GPU reports.
+"""Projects, hashed API keys, usage counters, audit rows, GPU reports, and media metadata.
 
 ``OPS_STORE_BACKEND=memory`` (default) keeps this in the BFF process.
-``OPS_STORE_BACKEND=fs`` writes one JSON file. ``OPS_STORE_BACKEND=postgres``
-is this same store (see ``pg_store``): projects, key hashes, usage_logs,
-audit_logs, and in-process jobs. Rate-limit counters and GPU reports stay in
-memory on every backend. Do not add a second directory.
+``OPS_STORE_BACKEND=fs`` writes one JSON file, including GPU reports and image metadata.
+``OPS_STORE_BACKEND=postgres`` is this same store (see ``pg_store``): projects,
+key hashes, usage_logs, audit_logs, in-process jobs, dataset/gallery image metadata,
+project_controls, and gpu_reports. Image bytes stay on the registry artifact path.
+On postgres, spent tokens are rebuilt from usage_logs at startup.
+memory and fs keep the rate window, spent tokens, and circuit breaker in the
+process. Do not add a second directory.
 """
 
 from __future__ import annotations
@@ -49,12 +52,25 @@ REPORT_SHAPE = {
     "detail": "string",
 }
 
+MEDIA_KINDS: tuple[str, ...] = ("dataset", "gallery")
+MEDIA_CAP = 2000
+MEDIA_NOTE = (
+    "Ops images for this project. Bytes are on the registry artifact path "
+    "(REGISTRY_BACKEND mock|fs|s3, blobs/{sha256}). Metadata is this ops store and does not include the file. "
+    "This list is not the product face gallery, enroll database, or attendance source of truth. "
+    "The Face lab gallery stays in the browser."
+)
+
 STORE_NOTE = (
     "Issued keys are sha256 only; the raw secret is returned once. "
-    "OPS_STORE_BACKEND=memory keeps projects, hashes, usage, and audit in this process. "
-    "fs writes OPS_STORE_DIR/ops.json. "
-    "postgres writes projects, api_keys, usage_logs, audit_logs, and in-process jobs "
-    "to OPS_DATABASE_URL. Rate-limit counters and GPU reports stay in memory."
+    "OPS_STORE_BACKEND=memory keeps projects, hashes, usage, audit, and GPU reports in this process. "
+    "fs writes OPS_STORE_DIR/ops.json, including GPU reports and image metadata. "
+    "postgres writes projects, api_keys, usage_logs, audit_logs, in-process jobs, "
+    "dataset/gallery image metadata, project_controls, and gpu_reports to OPS_DATABASE_URL. "
+    "Image bytes stay on the registry artifact path. "
+    "On postgres startup, spent tokens are SUM(usage_logs.tokens), so a restart does not "
+    "re-admit a project that already hit quota. memory and fs keep the rate window, spent "
+    "tokens, and circuit breaker in the process (CONTROLS_BACKEND=memory; Redis is that same swap)."
 )
 
 
@@ -99,11 +115,30 @@ class OpsStoreSurface(Protocol):
 
     def gpu_snapshot(self) -> dict: ...
 
+    def add_image(
+        self,
+        *,
+        project_id: str,
+        kind: str,
+        label: str,
+        filename: str,
+        content_type: str,
+        sha256: str,
+        storage_uri: str,
+        size: int,
+    ) -> dict: ...
+
+    def list_images(self, project_id: str, kind: str | None) -> list[dict]: ...
+
+    def get_image(self, image_id: str, project_id: str) -> dict | None: ...
+
+    def delete_image(self, image_id: str, project_id: str) -> dict | None: ...
+
     def contains_secret(self, secret: str) -> bool: ...
 
 
 def assemble_gpu_snapshot(reported: list[dict]) -> dict:
-    """GPU reports are a live process snapshot. They are not a Postgres table."""
+    """GPU snapshot from reported workers. The host adds no invented NVIDIA metrics."""
     rows = [dict(row) for row in reported]
     if not any(row["workerId"] == "local" for row in rows):
         rows.insert(
@@ -159,6 +194,7 @@ class OpsStore:
         self._audit: list[dict] = []
         self._usage: dict[str, dict] = {}
         self._gpu: dict[str, dict] = {}
+        self._media: dict[str, dict] = {}
         if path is not None:
             self._load()
 
@@ -359,6 +395,63 @@ class OpsStore:
             reported = [dict(row) for row in self._gpu.values()]
         return assemble_gpu_snapshot(reported)
 
+    def add_image(
+        self,
+        *,
+        project_id: str,
+        kind: str,
+        label: str,
+        filename: str,
+        content_type: str,
+        sha256: str,
+        storage_uri: str,
+        size: int,
+    ) -> dict:
+        row = _new_image(
+            project_id=project_id,
+            kind=kind,
+            label=label,
+            filename=filename,
+            content_type=content_type,
+            sha256=sha256,
+            storage_uri=storage_uri,
+            size=size,
+        )
+        with self._lock:
+            if project_id not in self._projects:
+                raise ValueError(f"Project {project_id} is not in the ops store")
+            owned = sum(1 for item in self._media.values() if item["projectId"] == project_id)
+            if owned >= MEDIA_CAP:
+                raise ValueError(f"Project {project_id} already has {MEDIA_CAP} images")
+            self._media[row["imageId"]] = row
+            self._persist()
+            return dict(row)
+
+    def list_images(self, project_id: str, kind: str | None) -> list[dict]:
+        with self._lock:
+            rows = [dict(row) for row in self._media.values() if row["projectId"] == project_id]
+        if kind:
+            rows = [row for row in rows if row["kind"] == kind]
+        rows.sort(key=lambda row: row["createdAt"], reverse=True)
+        return rows
+
+    def get_image(self, image_id: str, project_id: str) -> dict | None:
+        with self._lock:
+            row = self._media.get(image_id)
+            if row is None or row["projectId"] != project_id:
+                return None
+            return dict(row)
+
+    def delete_image(self, image_id: str, project_id: str) -> dict | None:
+        with self._lock:
+            row = self._media.get(image_id)
+            if row is None or row["projectId"] != project_id:
+                return None
+            removed = dict(row)
+            del self._media[image_id]
+            self._persist()
+            return removed
+
     def _load(self) -> None:
         path = self.path
         if path is None or not path.is_file():
@@ -380,9 +473,11 @@ class OpsStore:
         audit = data.get("audit") or []
         usage = data.get("usage") or {}
         gpu = data.get("gpu") or {}
+        media = data.get("media") or {}
         self._audit = [dict(row) for row in audit] if isinstance(audit, list) else []
         self._usage = {str(pid): dict(row) for pid, row in usage.items()} if isinstance(usage, dict) else {}
         self._gpu = {str(wid): dict(row) for wid, row in gpu.items()} if isinstance(gpu, dict) else {}
+        self._media = {str(image_id): dict(row) for image_id, row in media.items()} if isinstance(media, dict) else {}
 
     def _persist(self) -> None:
         path = self.path
@@ -395,6 +490,7 @@ class OpsStore:
             "audit": self._audit,
             "usage": self._usage,
             "gpu": self._gpu,
+            "media": self._media,
         }
         blob = json.dumps(payload, indent=2, sort_keys=True)
         tmp = path.with_suffix(".json.tmp")
@@ -405,12 +501,56 @@ class OpsStore:
         """True when a raw key leaked into the persisted document. Tests use this."""
         if self.path is None or not self.path.is_file():
             blob = json.dumps(
-                {"projects": self._projects, "keys": self._keys, "audit": self._audit},
+                {
+                    "projects": self._projects,
+                    "keys": self._keys,
+                    "audit": self._audit,
+                    "media": self._media,
+                },
                 ensure_ascii=False,
             )
         else:
             blob = self.path.read_text(encoding="utf-8")
         return secret in blob
+
+
+def clean_label(label: str | None) -> str:
+    cleaned = " ".join((label or "").split())
+    if len(cleaned) > 80:
+        raise ValueError("label must be 80 characters or fewer")
+    return cleaned
+
+
+def _new_image(
+    *,
+    project_id: str,
+    kind: str,
+    label: str,
+    filename: str,
+    content_type: str,
+    sha256: str,
+    storage_uri: str,
+    size: int,
+) -> dict:
+    if kind not in MEDIA_KINDS:
+        raise ValueError("kind must be dataset or gallery")
+    if not sha256 or not storage_uri:
+        raise ValueError("storageUri is required")
+    safe_name = Path(filename or "image").name
+    if safe_name in {"", ".", ".."}:
+        safe_name = "image"
+    return {
+        "imageId": "m_" + uuid.uuid4().hex[:12],
+        "projectId": project_id,
+        "kind": kind,
+        "label": clean_label(label),
+        "filename": safe_name,
+        "contentType": content_type,
+        "sha256": sha256,
+        "storageUri": storage_uri,
+        "bytes": int(size),
+        "createdAt": _utcnow(),
+    }
 
 
 def _clean_name(name: str, *, fallback: str) -> str:

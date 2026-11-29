@@ -1,8 +1,10 @@
 # Management BFF (:8093) — aggregate status + /v1/core/{process}/* proxy.
 # Upstream URLs default to host.docker.internal (published ports) so the BFF
 # works even when Docker bridge hairpin/CC networking is restricted.
-# Postgres holds projects, key hashes, usage_logs, audit_logs, and in-process jobs.
-# Rate-limit counters and GPU reports stay in the BFF process. Pytest keeps memory.
+# Postgres holds projects, key hashes, usage_logs, audit_logs, in-process jobs,
+# project_controls (rate window, breaker, spent tokens), gpu_reports, and media_images
+# (dataset and gallery metadata only).
+# Pytest keeps the memory ops store. CONTROLS_BACKEND=redis does not also write project_controls.
 services:
   postgres:
     image: postgres:16-alpine
@@ -48,8 +50,18 @@ services:
       FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
       VISION_URL: ${VISION_URL:-http://host.docker.internal:8090}
       REGISTRY_URL: ${REGISTRY_URL:-http://host.docker.internal:8091}
+      # Same artifact path as the registry process. Image bytes, not a second bucket.
+      REGISTRY_BACKEND: ${REGISTRY_BACKEND:-mock}
+      REGISTRY_DATA_DIR: ${REGISTRY_DATA_DIR:-/data/registry}
+      REGISTRY_S3_ENDPOINT: ${REGISTRY_S3_ENDPOINT:-}
+      REGISTRY_S3_BUCKET: ${REGISTRY_S3_BUCKET:-ai-core-registry}
+      REGISTRY_S3_ACCESS_KEY: ${REGISTRY_S3_ACCESS_KEY:-}
+      REGISTRY_S3_SECRET_KEY: ${REGISTRY_S3_SECRET_KEY:-}
+      REGISTRY_S3_REGION: ${REGISTRY_S3_REGION:-us-east-1}
       HOST: 0.0.0.0
       PORT: 8093
+    volumes:
+      - registry_data:/data/registry
     depends_on:
       postgres:
         condition: service_healthy
@@ -69,3 +81,4 @@ services:
 
 volumes:
   mgmt_postgres:
+  registry_data:

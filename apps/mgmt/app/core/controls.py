@@ -1,10 +1,10 @@
 """Per-project rate limit, token quota, and circuit breaker.
 
 ``build_controls`` is the swap point. ``CONTROLS_BACKEND=memory`` (default) keeps
-counters in the BFF process. ``CONTROLS_BACKEND=redis`` uses the same admit/finish
-methods against Redis. There is no second limiter. The Postgres ops store does
-not move these counters: a restart admits again until the in-memory window,
-tokens_used, and breaker catch up. Configured limits stay on the project.
+counters in the BFF process, unless the ops store is Postgres: those rows then
+live in ``project_controls``, and spent tokens are rebuilt from ``usage_logs``
+on startup. ``CONTROLS_BACKEND=redis`` uses the same admit/finish methods against
+Redis and does not also write ``project_controls``. There is no second limiter.
 """
 
 from __future__ import annotations
@@ -204,10 +204,24 @@ class InMemoryControls:
             )
 
 
-def build_controls(settings: Settings, directory: KeyDirectory) -> Admission:
-    """Select the limiter. Memory is the default; Redis is the only alternate."""
+def build_controls(settings: Settings, directory: KeyDirectory, store=None) -> Admission:
+    """Select the limiter. Memory is the default; Redis is the only alternate.
+
+    A Postgres ops store keeps the memory limiter's rows in ``project_controls``.
+    That is the same limiter, not a third backend.
+    """
     backend = (settings.controls_backend or "memory").strip().lower()
     if backend in {"memory", "inmemory", "in-memory", "local"}:
+        if store is not None and getattr(store, "backend", None) == "postgres":
+            from app.core.pg_controls import PostgresControls
+
+            return PostgresControls(
+                store,
+                directory,
+                failure_threshold=settings.breaker_failure_threshold,
+                recovery_seconds=settings.breaker_recovery_seconds,
+                max_inflight=settings.breaker_max_inflight,
+            )
         return InMemoryControls(
             directory,
             failure_threshold=settings.breaker_failure_threshold,

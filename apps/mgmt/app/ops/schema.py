@@ -1,8 +1,11 @@
 """Create-on-start tables for the Postgres ops store.
 
 This repo has no migration tool. ``ensure_schema`` is idempotent and is the
-only schema step. There is no vector extension, no GPU table, and no second
-directory of tables.
+only schema step. There is no vector extension and no second directory of tables.
+``media_images`` stores dataset and gallery metadata (no file bytes, no bytea).
+``project_controls`` holds the rate window and circuit breaker. Spent tokens in
+that row are rebuilt from ``usage_logs`` on startup. ``gpu_reports`` holds worker
+GPU posts. There is no table named ``gpu``.
 """
 
 from __future__ import annotations
@@ -78,10 +81,46 @@ _STATEMENTS: tuple[str, ...] = (
         worker_active BOOLEAN NOT NULL DEFAULT FALSE
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS project_controls (
+        project_id TEXT PRIMARY KEY,
+        tokens_used INTEGER NOT NULL DEFAULT 0,
+        window_start TIMESTAMPTZ,
+        window_count INTEGER NOT NULL DEFAULT 0,
+        inflight INTEGER NOT NULL DEFAULT 0,
+        failures INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'closed',
+        opened_at TIMESTAMPTZ,
+        probe BOOLEAN NOT NULL DEFAULT FALSE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS gpu_reports (
+        worker_id TEXT PRIMARY KEY,
+        gpu JSONB,
+        detail TEXT,
+        reported_at TIMESTAMPTZ NOT NULL
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS api_keys_project_idx ON api_keys (project_id)",
     "CREATE INDEX IF NOT EXISTS usage_logs_project_idx ON usage_logs (project_id, created_at)",
     "CREATE INDEX IF NOT EXISTS audit_logs_project_created_idx ON audit_logs (project_id, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS media_images (
+        image_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects (id),
+        kind TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        filename TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        storage_uri TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS jobs_project_status_idx ON jobs (project_id, status)",
+    "CREATE INDEX IF NOT EXISTS media_images_project_kind_idx ON media_images (project_id, kind, created_at DESC)",
 )
 
 

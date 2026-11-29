@@ -3,6 +3,7 @@ import { Layout } from "./components/Layout";
 import { AuditPanel } from "./panels/AuditPanel";
 import { FacePanel } from "./panels/FacePanel";
 import { GatewayPanel } from "./panels/GatewayPanel";
+import { MediaPanel } from "./panels/MediaPanel";
 import { OverviewPanel } from "./panels/OverviewPanel";
 import { PlaygroundPanel } from "./panels/PlaygroundPanel";
 import { ProjectsPanel } from "./panels/ProjectsPanel";
@@ -25,6 +26,7 @@ export function App() {
           <Route path="face" element={<FacePanel />} />
           <Route path="vision" element={<VisionPanel />} />
           <Route path="train" element={<TrainPanel />} />
+          <Route path="media" element={<MediaPanel />} />
           <Route path="registry" element={<RegistryPanel />} />
           <Route path="usage" element={<UsagePanel />} />
           <Route path="audit" element={<AuditPanel />} />

@@ -58,6 +58,16 @@ class Settings(BaseSettings):
     vllm_url: str = ""
     tgi_url: str = ""
     inference_probe_timeout_seconds: float = 2.0
+    # Image bytes use the registry artifact path (blobs/{sha256}). mock is the pytest default.
+    # This is not a second object store.
+    registry_backend: str = "mock"
+    registry_data_dir: str = "./data/registry"
+    registry_s3_endpoint: str = ""
+    registry_s3_bucket: str = "ai-core-registry"
+    registry_s3_access_key: str = ""
+    registry_s3_secret_key: str = ""
+    registry_s3_region: str = "us-east-1"
+    media_max_bytes: int = 8_000_000
 
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}

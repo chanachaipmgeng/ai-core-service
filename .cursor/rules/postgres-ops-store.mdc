@@ -1,5 +1,5 @@
 ---
-description: After ADR-012, what OPS_STORE_BACKEND=postgres keeps across a restart, and what stays in memory. Do not store raw API keys or rebuild spent quota from usage_logs.
+description: After ADR-012, what OPS_STORE_BACKEND=postgres keeps across a restart. Spent quota is rebuilt from usage_logs. Do not store raw API keys.
 alwaysApply: true
 ---
 
@@ -15,20 +15,28 @@ When `OPS_STORE_BACKEND=postgres`:
 - `api_keys` — sha256 `key_hash` only. The raw key is returned once and is not a column.
 - `usage_logs`
 - `audit_logs`
+- `media_images` — dataset and gallery metadata only (sha256 and storage URI). File bytes stay on the registry artifact path. No `bytea` column.
 - in-process jobs — the `jobs` table only while `JOB_QUEUE_BACKEND=memory` (one BFF worker). Redis does not also write that table.
+- `project_controls` — rate-limit window (`window_start`, `window_count`), circuit breaker (`state`, `failures`, `opened_at`), and the spent-token counter. In-flight count and the half-open probe reset on process start.
+- `gpu_reports`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. A restart keeps the last report. The host does not invent NVIDIA metrics.
+
+On startup the spent-token counter is set from `SUM(usage_logs.tokens)` for each project. A project that already hit quota stays denied after a restart. Do not store raw API keys.
+
+`CONTROLS_BACKEND=memory` with this store uses those rows. `CONTROLS_BACKEND=redis` is still the only alternate limiter and does not also write `project_controls`. There is no third limiter.
 
 ## Still in memory
 
-- Rate-limit window
-- Spent-token counter (`tokens_used`)
-- Circuit breaker
-- GPU reports. Postgres does not store them (`fs` still writes them into `ops.json`). `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`.
-- RAG chunk embeddings, stream source registrations, and guardrail eval results. They stay in the BFF process and are filtered by `project_id`. Do not add a vector extension or another table set for them.
+When `OPS_STORE_BACKEND=memory` (pytest) or `fs`:
 
-The first three stay on `CONTROLS_BACKEND` (memory by default; Redis is that same swap, not a second limiter). Do not rebuild the spent-token counter from `usage_logs` unless asked. A memory-backend restart admits requests again until that counter reaches the quota. Usage totals still include the earlier calls. Do not store raw API keys.
+- Rate-limit window, spent-token counter, and circuit breaker stay in the process (`CONTROLS_BACKEND=memory`) or in Redis. A memory or fs restart admits requests again until the in-memory counter reaches the quota. Usage totals on `fs` still include the earlier calls.
+- GPU reports stay in the process on `memory`. `fs` still writes them into `ops.json`.
+
+On every backend, including postgres:
+
+- RAG chunk embeddings, stream source registrations, and guardrail eval results stay in the BFF process and are filtered by `project_id`. Do not add a vector extension or another table set for them.
 
 ## Example
 
-Do: insert the project and the sha256 key hash, and leave `tokens_used` in the process.
+Do: on postgres, rebuild `tokens_used` from `SUM(usage_logs.tokens)` at startup, and keep the sha256 key hash.
 
-Don't: write the raw key into `api_keys`, or set the spent quota from `SUM(usage_logs)` after a restart.
+Don't: write the raw key into `api_keys`, add a limiter other than memory and Redis, or store image bytes in `media_images`.

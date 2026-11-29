@@ -5,13 +5,14 @@ import { LabHistory } from "../components/LabHistory";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch } from "../services/api";
 import { rememberLab } from "../services/history";
+import { LAB_GALLERY_KEY, LAB_GALLERY_NOTE } from "../services/media";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
 import { useSettings } from "../state/SettingsContext";
 
 type FaceBBox = { x: number; y: number; width: number; height: number; score: number };
 type Enrolled = { id: string; name: string; embedding: number[]; at: number };
 
-const GALLERY_KEY = "ai-core-face-gallery-v1";
+const GALLERY_KEY = LAB_GALLERY_KEY;
 
 function loadGallery(): Enrolled[] {
   try {
@@ -238,7 +239,7 @@ export function FacePanel() {
     <>
       <PageHeader
         title="Face lab"
-        subtitle="Quality and liveness checks against the face engine. Scan/compare uses a browser-local lab gallery, not product enroll or attendance."
+        subtitle="Quality and liveness checks against the face engine. Scan/compare uses a browser-local lab gallery. That list is not uploaded and is not the product source of truth."
       />
 
       <div className="card" style={{ marginBottom: "1rem" }}>
@@ -404,7 +405,7 @@ export function FacePanel() {
 
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2>Lab gallery ({gallery.length})</h2>
-        <p className="hint">Browser-only embeddings for this compare tab. Not an enroll database and not attendance.</p>
+        <p className="hint">{LAB_GALLERY_NOTE}</p>
         {gallery.length === 0 ? (
           <p className="hint">No faces yet — open Enroll and capture.</p>
         ) : (

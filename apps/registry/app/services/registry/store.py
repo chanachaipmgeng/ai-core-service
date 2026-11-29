@@ -21,6 +21,39 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _public_version(raw: dict[str, Any]) -> ModelVersionEntry:
+    data = {k: v for k, v in raw.items() if k != "artifact"}
+    if not data.get("stage"):
+        data["stage"] = "production" if data.get("isCurrent") else "staging"
+    return ModelVersionEntry(**data)
+
+
+def _apply_activation(meta: dict[str, Any], version: str) -> None:
+    """Point production at ``version`` and remember the previous production pointer."""
+    versions: dict[str, Any] = meta.setdefault("versions", {})
+    current = meta.get("current")
+    if current and current != version:
+        meta["previousProduction"] = current
+    for existing in versions.values():
+        existing["isCurrent"] = False
+    entry = versions[version]
+    entry["isCurrent"] = True
+    entry["stage"] = "production"
+    meta["current"] = version
+
+
+def _detail_from_meta(model_key: str, meta: dict[str, Any]) -> ModelDetailResponse:
+    versions = [_public_version(entry) for entry in (meta.get("versions") or {}).values()]
+    versions.sort(key=lambda e: (e.createdAt or "", e.version))
+    previous = meta.get("previousProduction") or None
+    return ModelDetailResponse(
+        modelKey=model_key,
+        currentVersion=str(meta.get("current") or ""),
+        previousProductionVersion=str(previous) if previous else None,
+        versions=versions,
+    )
+
+
 class RegistryStore(ABC):
     @abstractmethod
     def list_models(self) -> list[ModelSummary]:
@@ -75,6 +108,7 @@ class MockRegistryStore(RegistryStore):
                         "classList": ["person", "helmet"],
                         "metrics": {"mAP50": 0.42},
                         "isCurrent": True,
+                        "stage": "production",
                         "createdAt": "2026-01-01T00:00:00Z",
                         "artifact": b"mock-yolov8n-v1",
                     }
@@ -101,16 +135,7 @@ class MockRegistryStore(RegistryStore):
             meta = self._models.get(model_key)
             if not meta:
                 return None
-            versions = [
-                ModelVersionEntry(**{k: v for k, v in entry.items() if k != "artifact"})
-                for entry in meta["versions"].values()
-            ]
-            versions.sort(key=lambda e: e.version)
-            return ModelDetailResponse(
-                modelKey=model_key,
-                currentVersion=str(meta.get("current") or ""),
-                versions=versions,
-            )
+            return _detail_from_meta(model_key, meta)
 
     def register(
         self,
@@ -131,13 +156,6 @@ class MockRegistryStore(RegistryStore):
         uri = storage_uri or f"mock://{model_key}/{version}"
         with self._lock:
             meta = self._models.setdefault(model_key, {"current": None, "versions": {}})
-            if activate or not meta.get("current"):
-                for existing in meta["versions"].values():
-                    existing["isCurrent"] = False
-                meta["current"] = version
-                is_current = True
-            else:
-                is_current = False
             entry = {
                 "modelKey": model_key,
                 "version": version,
@@ -148,24 +166,23 @@ class MockRegistryStore(RegistryStore):
                 "metrics": metrics,
                 "framework": framework,
                 "task": task,
-                "isCurrent": is_current,
+                "isCurrent": False,
+                "stage": "staging",
                 "createdAt": _utcnow(),
                 "artifact": blob,
             }
             meta["versions"][version] = entry
-            return ModelVersionEntry(**{k: v for k, v in entry.items() if k != "artifact"})
+            if activate or not meta.get("current"):
+                _apply_activation(meta, version)
+            return _public_version(entry)
 
     def activate(self, model_key: str, version: str) -> ModelVersionEntry | None:
         with self._lock:
             meta = self._models.get(model_key)
             if not meta or version not in meta["versions"]:
                 return None
-            for existing in meta["versions"].values():
-                existing["isCurrent"] = False
-            meta["versions"][version]["isCurrent"] = True
-            meta["current"] = version
-            entry = meta["versions"][version]
-            return ModelVersionEntry(**{k: v for k, v in entry.items() if k != "artifact"})
+            _apply_activation(meta, version)
+            return _public_version(meta["versions"][version])
 
     def get_artifact(self, model_key: str, version: str) -> bytes | None:
         with self._lock:
@@ -214,13 +231,7 @@ class FsRegistryStore(RegistryStore):
             meta = (index.get("models") or {}).get(model_key)
             if not meta:
                 return None
-            versions = [ModelVersionEntry(**v) for v in (meta.get("versions") or {}).values()]
-            versions.sort(key=lambda e: e.version)
-            return ModelDetailResponse(
-                modelKey=model_key,
-                currentVersion=str(meta.get("current") or ""),
-                versions=versions,
-            )
+            return _detail_from_meta(model_key, meta)
 
     def register(
         self,
@@ -255,13 +266,6 @@ class FsRegistryStore(RegistryStore):
             index = self._read_index()
             models = index.setdefault("models", {})
             meta = models.setdefault(model_key, {"current": None, "versions": {}})
-            if activate or not meta.get("current"):
-                for existing in meta["versions"].values():
-                    existing["isCurrent"] = False
-                meta["current"] = version
-                is_current = True
-            else:
-                is_current = False
             entry = {
                 "modelKey": model_key,
                 "version": version,
@@ -272,12 +276,15 @@ class FsRegistryStore(RegistryStore):
                 "metrics": metrics,
                 "framework": framework,
                 "task": task,
-                "isCurrent": is_current,
+                "isCurrent": False,
+                "stage": "staging",
                 "createdAt": _utcnow(),
             }
             meta["versions"][version] = entry
+            if activate or not meta.get("current"):
+                _apply_activation(meta, version)
             self._write_index(index)
-            return ModelVersionEntry(**entry)
+            return _public_version(entry)
 
     def activate(self, model_key: str, version: str) -> ModelVersionEntry | None:
         with self._lock:
@@ -285,12 +292,9 @@ class FsRegistryStore(RegistryStore):
             meta = (index.get("models") or {}).get(model_key)
             if not meta or version not in (meta.get("versions") or {}):
                 return None
-            for existing in meta["versions"].values():
-                existing["isCurrent"] = False
-            meta["versions"][version]["isCurrent"] = True
-            meta["current"] = version
+            _apply_activation(meta, version)
             self._write_index(index)
-            return ModelVersionEntry(**meta["versions"][version])
+            return _public_version(meta["versions"][version])
 
     def get_artifact(self, model_key: str, version: str) -> bytes | None:
         with self._lock:
@@ -392,13 +396,7 @@ class S3RegistryStore(RegistryStore):
             meta = (index.get("models") or {}).get(model_key)
             if not meta:
                 return None
-            versions = [ModelVersionEntry(**v) for v in (meta.get("versions") or {}).values()]
-            versions.sort(key=lambda e: e.version)
-            return ModelDetailResponse(
-                modelKey=model_key,
-                currentVersion=str(meta.get("current") or ""),
-                versions=versions,
-            )
+            return _detail_from_meta(model_key, meta)
 
     def register(
         self,
@@ -430,13 +428,6 @@ class S3RegistryStore(RegistryStore):
             index = self._read_index()
             models = index.setdefault("models", {})
             meta = models.setdefault(model_key, {"current": None, "versions": {}})
-            if activate or not meta.get("current"):
-                for existing in meta["versions"].values():
-                    existing["isCurrent"] = False
-                meta["current"] = version
-                is_current = True
-            else:
-                is_current = False
             entry = {
                 "modelKey": model_key,
                 "version": version,
@@ -447,12 +438,15 @@ class S3RegistryStore(RegistryStore):
                 "metrics": metrics,
                 "framework": framework,
                 "task": task,
-                "isCurrent": is_current,
+                "isCurrent": False,
+                "stage": "staging",
                 "createdAt": _utcnow(),
             }
             meta["versions"][version] = entry
+            if activate or not meta.get("current"):
+                _apply_activation(meta, version)
             self._write_index(index)
-            return ModelVersionEntry(**entry)
+            return _public_version(entry)
 
     def activate(self, model_key: str, version: str) -> ModelVersionEntry | None:
         with self._lock:
@@ -460,12 +454,9 @@ class S3RegistryStore(RegistryStore):
             meta = (index.get("models") or {}).get(model_key)
             if not meta or version not in (meta.get("versions") or {}):
                 return None
-            for existing in meta["versions"].values():
-                existing["isCurrent"] = False
-            meta["versions"][version]["isCurrent"] = True
-            meta["current"] = version
+            _apply_activation(meta, version)
             self._write_index(index)
-            return ModelVersionEntry(**meta["versions"][version])
+            return _public_version(meta["versions"][version])
 
     def get_artifact(self, model_key: str, version: str) -> bytes | None:
         with self._lock:

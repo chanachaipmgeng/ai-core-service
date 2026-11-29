@@ -24,6 +24,9 @@ class RegistryReadyOut(BaseModel):
     detail: str | None = None
 
 
+ModelStage = Literal["staging", "production"]
+
+
 class ModelVersionEntry(BaseModel):
     modelKey: str
     version: str
@@ -35,6 +38,8 @@ class ModelVersionEntry(BaseModel):
     framework: str | None = None
     task: str | None = None
     isCurrent: bool = False
+    # staging until promoted; production once activated (kept after a newer promote)
+    stage: ModelStage = "staging"
     createdAt: str | None = None
     # Populated when REGISTRY_MATERIALIZE_DIR is set and activate/deploy ran
     materializedPath: str | None = None
@@ -54,6 +59,8 @@ class ModelListResponse(BaseModel):
 class ModelDetailResponse(BaseModel):
     modelKey: str
     currentVersion: str
+    # Version that was production immediately before the current pointer
+    previousProductionVersion: str | None = None
     versions: list[ModelVersionEntry]
 
 
@@ -85,6 +92,13 @@ class ModelDeployResponse(BaseModel):
     reloadNotified: bool = False
     detail: str | None = None
     entry: ModelVersionEntry | None = None
+    # Set on rollback: the production version that was replaced
+    rolledBackFrom: str | None = None
+
+
+class ModelRollbackRequest(BaseModel):
+    # Omit to re-activate previousProductionVersion
+    version: str | None = None
 
 
 class DatasetStageResponse(BaseModel):
@@ -107,6 +121,12 @@ class TrainJobCreateRequest(BaseModel):
 TrainJobStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 
 
+class TrainEpochPoint(BaseModel):
+    epoch: int
+    loss: float | None = None
+    accuracy: float | None = None
+
+
 class TrainJob(BaseModel):
     jobId: str
     status: TrainJobStatus
@@ -118,9 +138,76 @@ class TrainJob(BaseModel):
     notes: str | None = None
     metrics: dict[str, Any] | None = None
     error: str | None = None
+    logs: list[str] = Field(default_factory=list)
+    history: list[TrainEpochPoint] = Field(default_factory=list)
     createdAt: str | None = None
     updatedAt: str | None = None
 
 
 class TrainJobListResponse(BaseModel):
     items: list[TrainJob] = Field(default_factory=list)
+
+
+class GpuStatus(BaseModel):
+    name: str | None = None
+    utilization: float | None = None
+    memoryUsedMb: int | None = None
+    memoryTotalMb: int | None = None
+
+
+TrainWorkerStatus = Literal["idle", "busy", "unavailable", "offline"]
+
+
+class TrainWorker(BaseModel):
+    workerId: str
+    status: TrainWorkerStatus = "idle"
+    backend: str | None = None
+    currentJobId: str | None = None
+    gpu: GpuStatus | None = None
+    reportedAt: str | None = None
+    detail: str | None = None
+
+
+class TrainWorkerReport(BaseModel):
+    workerId: str
+    status: TrainWorkerStatus = "idle"
+    backend: str | None = None
+    currentJobId: str | None = None
+    gpu: GpuStatus | None = None
+    detail: str | None = None
+
+
+class TrainWorkersResponse(BaseModel):
+    # True only when a worker report included GPU fields. Stub/CI stays false.
+    available: bool = False
+    detail: str
+    queuedJobs: int = 0
+    runningJobs: int = 0
+    workers: list[TrainWorker] = Field(default_factory=list)
+
+
+PlaygroundLab = Literal["gateway", "face", "vision"]
+
+
+class PlaygroundEventCreate(BaseModel):
+    lab: PlaygroundLab
+    action: str
+    ok: bool = True
+    summary: str
+    requestPreview: str | None = None
+    responsePreview: str | None = None
+
+
+class PlaygroundEvent(BaseModel):
+    id: str
+    lab: PlaygroundLab
+    action: str
+    ok: bool = True
+    summary: str
+    requestPreview: str | None = None
+    responsePreview: str | None = None
+    createdAt: str
+
+
+class PlaygroundEventListResponse(BaseModel):
+    items: list[PlaygroundEvent] = Field(default_factory=list)

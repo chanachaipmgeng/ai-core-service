@@ -97,6 +97,7 @@ def test_register_list_activate_get(client, auth_headers):
     assert entry["modelKey"] == "ppe-detect"
     assert entry["version"] == "0.1.0"
     assert entry["isCurrent"] is True
+    assert entry["stage"] == "production"
     assert entry["sha256"]
 
     # list includes new key
@@ -116,6 +117,7 @@ def test_register_list_activate_get(client, auth_headers):
     )
     assert reg2.status_code == 201
     assert reg2.json()["isCurrent"] is False
+    assert reg2.json()["stage"] == "staging"
 
     # activate 0.2.0
     act = client.post(
@@ -131,7 +133,11 @@ def test_register_list_activate_get(client, auth_headers):
     assert detail.status_code == 200
     body = detail.json()
     assert body["currentVersion"] == "0.2.0"
+    assert body["previousProductionVersion"] == "0.1.0"
     assert len(body["versions"]) == 2
+    stages = {item["version"]: item["stage"] for item in body["versions"]}
+    assert stages["0.1.0"] == "production"
+    assert stages["0.2.0"] == "production"
 
     # download artifact
     art = client.get("/v1/models/ppe-detect/versions/0.2.0/artifact", headers=auth_headers)
@@ -180,6 +186,10 @@ def test_train_job_create_poll_completed(client, auth_headers):
     assert final is not None
     assert final["status"] == "completed"
     assert final["metrics"] and final["metrics"].get("stub") is True
+    assert len(final["history"]) == 2
+    assert final["history"][0]["epoch"] == 1
+    assert "loss" in final["history"][-1]
+    assert any("epoch 2/2" in line for line in final["logs"])
 
     listed = client.get("/v1/train/jobs", headers=auth_headers)
     assert listed.status_code == 200
@@ -208,3 +218,114 @@ def test_train_job_cancel(client, auth_headers, monkeypatch):
 
     got = client.get(f"/v1/train/jobs/{job_id}", headers=auth_headers)
     assert got.json()["status"] == "cancelled"
+
+
+def test_rollback_restores_previous_production(client, auth_headers):
+    for version, activate in (("1.0.0", True), ("1.1.0", True)):
+        reg = client.post(
+            "/v1/models/register",
+            headers={**auth_headers, "Content-Type": "application/json"},
+            json={
+                "modelKey": "rollback-demo",
+                "version": version,
+                "activate": activate,
+                "artifactBase64": "YWI=",
+            },
+        )
+        assert reg.status_code == 201, reg.text
+
+    rolled = client.post("/v1/models/rollback-demo/rollback", headers=auth_headers)
+    assert rolled.status_code == 200, rolled.text
+    body = rolled.json()
+    assert body["version"] == "1.0.0"
+    assert body["isCurrent"] is True
+    assert body["rolledBackFrom"] == "1.1.0"
+    assert "rolled back" in (body.get("detail") or "")
+
+    detail = client.get("/v1/models/rollback-demo", headers=auth_headers).json()
+    assert detail["currentVersion"] == "1.0.0"
+    assert detail["previousProductionVersion"] == "1.1.0"
+
+    explicit = client.post(
+        "/v1/models/rollback-demo/rollback",
+        headers={**auth_headers, "Content-Type": "application/json"},
+        json={"version": "1.1.0"},
+    )
+    assert explicit.status_code == 200, explicit.text
+    assert explicit.json()["version"] == "1.1.0"
+
+
+def test_rollback_without_previous_is_400(client, auth_headers):
+    resp = client.post("/v1/models/yolov8n/rollback", headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+
+
+def test_ops_history_roundtrip(client, auth_headers):
+    created = client.post(
+        "/v1/ops/history",
+        headers={**auth_headers, "Content-Type": "application/json"},
+        json={
+            "lab": "gateway",
+            "action": "generate",
+            "ok": True,
+            "summary": "hello",
+            "requestPreview": "prompt",
+            "responsePreview": "reply",
+        },
+    )
+    assert created.status_code == 201, created.text
+    event_id = created.json()["id"]
+    listed = client.get("/v1/ops/history?lab=gateway", headers=auth_headers)
+    assert listed.status_code == 200
+    assert any(item["id"] == event_id for item in listed.json()["items"])
+    other = client.get("/v1/ops/history?lab=face", headers=auth_headers)
+    assert all(item["id"] != event_id for item in other.json()["items"])
+    deleted = client.delete(f"/v1/ops/history/{event_id}", headers=auth_headers)
+    assert deleted.status_code == 204
+    missing = client.delete(f"/v1/ops/history/{event_id}", headers=auth_headers)
+    assert missing.status_code == 404
+
+
+def test_workers_gpu_unavailable_until_report(client, auth_headers):
+    snap = client.get("/v1/train/workers", headers=auth_headers)
+    assert snap.status_code == 200, snap.text
+    body = snap.json()
+    assert body["available"] is False
+    local = next(worker for worker in body["workers"] if worker["workerId"] == "local")
+    assert local["gpu"] is None
+    assert "unavailable" in body["detail"].lower()
+
+    reported = client.post(
+        "/v1/train/workers/report",
+        headers={**auth_headers, "Content-Type": "application/json"},
+        json={
+            "workerId": "gpu-0",
+            "status": "busy",
+            "backend": "ultralytics",
+            "gpu": {"name": "NVIDIA T4", "utilization": 41.5, "memoryUsedMb": 1024, "memoryTotalMb": 16384},
+        },
+    )
+    assert reported.status_code == 200, reported.text
+    again = client.get("/v1/train/workers", headers=auth_headers).json()
+    assert again["available"] is True
+    gpu = next(worker for worker in again["workers"] if worker["workerId"] == "gpu-0")
+    assert gpu["gpu"]["name"] == "NVIDIA T4"
+    assert gpu["gpu"]["utilization"] == 41.5
+
+
+def test_fs_store_remembers_previous_production(tmp_path):
+    from app.services.registry.store import FsRegistryStore
+
+    store = FsRegistryStore(str(tmp_path))
+    store.register(model_key="m", version="1", artifact=b"a", activate=True)
+    store.register(model_key="m", version="2", artifact=b"b", activate=False)
+    detail = store.get_model("m")
+    assert detail is not None
+    staging = next(item for item in detail.versions if item.version == "2")
+    assert staging.stage == "staging"
+    assert staging.isCurrent is False
+    store.activate("m", "2")
+    detail = store.get_model("m")
+    assert detail is not None
+    assert detail.currentVersion == "2"
+    assert detail.previousProductionVersion == "1"

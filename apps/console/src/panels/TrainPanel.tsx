@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { EpochChart } from "../components/EpochChart";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { useSettings } from "../state/SettingsContext";
+
+type TrainPoint = { epoch: number; loss?: number | null; accuracy?: number | null };
 
 type TrainJob = {
   jobId: string;
@@ -13,13 +16,42 @@ type TrainJob = {
   notes?: string | null;
   metrics?: Record<string, unknown> | null;
   error?: string | null;
+  logs?: string[] | null;
+  history?: TrainPoint[] | null;
   createdAt?: string | null;
   updatedAt?: string | null;
+};
+
+type GpuStatus = {
+  name?: string | null;
+  utilization?: number | null;
+  memoryUsedMb?: number | null;
+  memoryTotalMb?: number | null;
+};
+
+type TrainWorker = {
+  workerId: string;
+  status: string;
+  backend?: string | null;
+  currentJobId?: string | null;
+  gpu?: GpuStatus | null;
+  reportedAt?: string | null;
+  detail?: string | null;
+};
+
+type WorkersBody = {
+  available: boolean;
+  detail: string;
+  queuedJobs?: number;
+  runningJobs?: number;
+  workers: TrainWorker[];
 };
 
 export function TrainPanel() {
   const { settings } = useSettings();
   const [jobs, setJobs] = useState<TrainJob[]>([]);
+  const [workers, setWorkers] = useState<WorkersBody | null>(null);
+  const [selectedId, setSelectedId] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [modelKey, setModelKey] = useState("ppe-yolo");
@@ -31,8 +63,12 @@ export function TrainPanel() {
 
   const refresh = useCallback(async () => {
     try {
-      const body = await apiJson<{ items: TrainJob[] }>(settings, "registry", "/v1/train/jobs");
+      const [body, workerBody] = await Promise.all([
+        apiJson<{ items: TrainJob[] }>(settings, "registry", "/v1/train/jobs"),
+        apiJson<WorkersBody>(settings, "registry", "/v1/train/workers"),
+      ]);
       setJobs(body.items || []);
+      setWorkers(workerBody);
       setErr("");
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
@@ -109,6 +145,8 @@ export function TrainPanel() {
     }
   }
 
+  const selected = jobs.find((job) => job.jobId === selectedId) || null;
+
   function statusClass(s: string) {
     if (s === "completed") return "ok";
     if (s === "failed" || s === "cancelled") return "bad";
@@ -120,7 +158,7 @@ export function TrainPanel() {
     <>
       <PageHeader
         title="Train lab"
-        subtitle="Stage a zip → datasetUri → /v1/train/jobs (stub|ultralytics). IVAP can dual-path via AI_CORE_REGISTRY_URL; Postgres stays job SoT."
+        subtitle="Queue, loss/accuracy, logs, and worker status for /v1/train/jobs. GPU numbers stay empty until a worker reports them."
         actions={
           <Link className="btn secondary" to="/registry">
             Open Registry
@@ -199,16 +237,57 @@ export function TrainPanel() {
               <code>POST /v1/train/jobs</code> — queue stub or ultralytics run
             </li>
             <li>
-              <code>GET /v1/train/jobs</code> — list + metrics when complete
+              <code>GET /v1/train/jobs</code> — queue, logs, and epoch history
             </li>
             <li>
-              Product dual-path: <code>AI_CORE_MGMT_URL</code> / <code>AI_CORE_REGISTRY_URL</code> (IVAP train worker stays SoT until pointed here)
+              <code>GET /v1/train/workers</code> — local queue plus GPU fields when a worker POSTs{" "}
+              <code>/v1/train/workers/report</code>
             </li>
           </ul>
           <p className="hint" style={{ marginTop: "0.75rem" }}>
-            Stub completes in ~1–2s with fake metrics. Ultralytics needs GPU image + staged dataset. No annotate CMS in core.
+            Stub completes in about a second with a synthetic loss/accuracy curve. Ultralytics fills history from
+            results.csv when that file exists. This lab does not include a dataset annotate editor.
           </p>
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: "1rem" }}>
+        <h2>Workers</h2>
+        {workers ? (
+          <>
+            <p className="hint">
+              <span className={`pill ${workers.available ? "ok" : "warn"}`}>
+                {workers.available ? "gpu reported" : "gpu unavailable"}
+              </span>{" "}
+              queued {workers.queuedJobs ?? 0} · running {workers.runningJobs ?? 0}
+            </p>
+            <p className="hint">{workers.detail}</p>
+            <div className="job-list" style={{ marginTop: "0.75rem" }}>
+              {workers.workers.map((worker) => (
+                <div className="job-row" key={worker.workerId}>
+                  <div>
+                    <div className="row" style={{ gap: "0.45rem", alignItems: "center" }}>
+                      <span className={`pill ${worker.status === "busy" ? "warn" : worker.status === "offline" ? "bad" : "ok"}`}>
+                        {worker.status}
+                      </span>
+                      <strong>{worker.workerId}</strong>
+                      <span className="meta">{worker.backend || "—"}</span>
+                    </div>
+                    <div className="meta" style={{ marginTop: "0.35rem" }}>
+                      job {worker.currentJobId || "—"}
+                      {worker.gpu
+                        ? ` · ${worker.gpu.name || "gpu"} util ${worker.gpu.utilization ?? "—"}% · mem ${worker.gpu.memoryUsedMb ?? "—"}/${worker.gpu.memoryTotalMb ?? "—"} MB`
+                        : " · gpu —"}
+                    </div>
+                    {worker.detail ? <p className="hint">{worker.detail}</p> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="hint">Worker status loads with the job list.</p>
+        )}
       </div>
 
       {err ? <p className="error">{err}</p> : null}
@@ -235,16 +314,32 @@ export function TrainPanel() {
                   {j.metrics ? <div className="pre" style={{ marginTop: "0.5rem" }}>{JSON.stringify(j.metrics)}</div> : null}
                   {j.error ? <p className="error">{j.error}</p> : null}
                 </div>
-                {j.status === "queued" || j.status === "running" ? (
-                  <button className="btn secondary" type="button" disabled={busy} onClick={() => void cancelJob(j.jobId)}>
-                    Cancel
+                <div className="row">
+                  <button className="btn secondary" type="button" onClick={() => setSelectedId(j.jobId)}>
+                    {selectedId === j.jobId ? "Selected" : "Details"}
                   </button>
-                ) : null}
+                  {j.status === "queued" || j.status === "running" ? (
+                    <button className="btn secondary" type="button" disabled={busy} onClick={() => void cancelJob(j.jobId)}>
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {selected ? (
+        <div className="card" style={{ marginTop: "1rem" }}>
+          <h2>
+            {selected.modelKey || "job"} · {selected.jobId}
+          </h2>
+          <EpochChart points={selected.history || []} />
+          <h2 style={{ marginTop: "0.9rem" }}>Logs</h2>
+          <div className="pre">{(selected.logs || []).join("\n") || "No log lines yet."}</div>
+        </div>
+      ) : null}
     </>
   );
 }

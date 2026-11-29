@@ -21,12 +21,76 @@ class TrainRunner(ABC):
         """
 
 
+def _stub_curve(epochs: int) -> tuple[list[dict[str, Any]], list[str], float, float]:
+    """Synthetic loss/accuracy series so the console chart has data without a GPU."""
+    count = max(1, min(int(epochs or 1), 500))
+    history: list[dict[str, Any]] = []
+    logs: list[str] = []
+    for i in range(1, count + 1):
+        loss = round(1.15 / i, 4)
+        accuracy = round(min(0.97, 0.35 + (0.55 * i / count)), 4)
+        history.append({"epoch": i, "loss": loss, "accuracy": accuracy})
+        logs.append(f"epoch {i}/{count} loss={loss} accuracy={accuracy}")
+    logs.append("stub complete — metrics are synthetic")
+    return history, logs, history[-1]["loss"], history[-1]["accuracy"]
+
+
+def history_from_results_csv(save_dir: Path | None) -> tuple[list[dict[str, Any]], list[str]]:
+    """Read Ultralytics ``results.csv`` when a real run wrote one. Empty if absent."""
+    if save_dir is None:
+        return [], []
+    path = Path(save_dir) / "results.csv"
+    if not path.exists():
+        return [], []
+    import csv
+
+    history: list[dict[str, Any]] = []
+    logs = [f"parsed {path.name}"]
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        for raw in reader:
+            row = {str(k).strip(): (v.strip() if isinstance(v, str) else v) for k, v in raw.items() if k}
+            epoch_raw = row.get("epoch")
+            if epoch_raw is None:
+                continue
+            try:
+                epoch = int(float(epoch_raw))
+            except ValueError:
+                continue
+            loss = _first_float(row, ("train/box_loss", "train/loss", "val/box_loss"))
+            accuracy = _first_float(
+                row,
+                ("metrics/precision(B)", "metrics/mAP50(B)", "metrics/mAP50", "metrics/accuracy"),
+            )
+            history.append({"epoch": epoch, "loss": loss, "accuracy": accuracy})
+    if history:
+        logs.append(f"epochs recorded={len(history)}")
+    return history, logs
+
+
+def _first_float(row: dict[str, Any], keys: tuple[str, ...]) -> float | None:
+    for key in keys:
+        raw = row.get(key)
+        if raw is None or raw == "":
+            continue
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 class StubTrainRunner(TrainRunner):
     def run(self, job: dict[str, Any], *, work_dir: Path) -> dict[str, Any]:
+        history, logs, loss, accuracy = _stub_curve(int(job.get("epochs") or 1))
         return {
             "mAP50": 0.55,
-            "epochs": job.get("epochs") or 1,
+            "loss": loss,
+            "accuracy": accuracy,
+            "epochs": len(history),
             "stub": True,
+            "history": history,
+            "logs": logs,
         }
 
 
@@ -76,6 +140,19 @@ class UltralyticsTrainRunner(TrainRunner):
         }
         if weights is not None:
             metrics["weightsPath"] = str(weights)
+        save_dir = Path(str(results.save_dir)) if getattr(results, "save_dir", None) else None
+        history, logs = history_from_results_csv(save_dir)
+        if history:
+            metrics["history"] = history
+            last = history[-1]
+            if last.get("loss") is not None:
+                metrics["loss"] = last["loss"]
+            if last.get("accuracy") is not None:
+                metrics["accuracy"] = last["accuracy"]
+        if logs:
+            metrics["logs"] = logs
+        elif save_dir is not None:
+            metrics["logs"] = ["ultralytics finished without results.csv — epoch chart stays empty"]
         return metrics
 
     def _resolve_dataset(self, dataset_uri: str, work_dir: Path) -> Path:

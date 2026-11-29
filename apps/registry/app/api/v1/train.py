@@ -6,10 +6,35 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.auth import error_body, require_api_key
 from app.core.settings import get_settings
-from app.schemas.registry import TrainJob, TrainJobCreateRequest, TrainJobListResponse
+from app.schemas.registry import (
+    TrainJob,
+    TrainJobCreateRequest,
+    TrainJobListResponse,
+    TrainWorker,
+    TrainWorkerReport,
+    TrainWorkersResponse,
+)
 from app.services.registry.train import get_train_store
+from app.services.registry.workers import list_workers, report_worker
 
 router = APIRouter(prefix="/v1/train", tags=["train"], dependencies=[Depends(require_api_key)])
+
+
+@router.get("/workers", response_model=TrainWorkersResponse)
+async def get_workers() -> TrainWorkersResponse:
+    settings = get_settings()
+    jobs = get_train_store().list_jobs()
+    return list_workers(jobs, backend=(settings.train_backend or "stub").strip().lower())
+
+
+@router.post("/workers/report", response_model=TrainWorker)
+async def post_worker_report(body: TrainWorkerReport, request: Request) -> TrainWorker:
+    if not body.workerId.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("bad_request", "workerId is required", 400, _request_id(request)),
+        )
+    return report_worker(body)
 
 
 def _request_id(request: Request) -> str:

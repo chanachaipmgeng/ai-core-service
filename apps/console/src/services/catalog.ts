@@ -8,6 +8,7 @@ export type PanelId =
   | "gateway"
   | "face"
   | "vision"
+  | "playground"
   | "train"
   | "registry";
 
@@ -85,6 +86,7 @@ export const CONSOLE_PANELS: ConsolePanel[] = [
   { id: "face", title: "Face lab", path: "/face", processId: "face" },
   { id: "vision", title: "Vision lab", path: "/vision", processId: "vision" },
   { id: "gateway", title: "Voice / LLM", path: "/gateway", processId: "gateway" },
+  { id: "playground", title: "Playground", path: "/playground", processId: null },
   { id: "train", title: "Train lab", path: "/train", processId: "registry" },
   { id: "registry", title: "Registry", path: "/registry", processId: "registry" },
   { id: "settings", title: "Settings", path: "/settings", processId: null },

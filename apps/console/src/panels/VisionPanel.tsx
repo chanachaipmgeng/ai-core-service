@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { CameraCapture } from "../components/CameraCapture";
+import { LabHistory } from "../components/LabHistory";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
+import { rememberLab } from "../services/history";
 import { useSettings } from "../state/SettingsContext";
 
 type Det = { bbox: number[]; confidence: number; label: string; classId: number };
@@ -14,6 +16,7 @@ export function VisionPanel() {
   const imgRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
 
   async function listModels() {
     setBusy(true);
@@ -37,7 +40,12 @@ export function VisionPanel() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0);
+    if (!img.complete || img.naturalWidth === 0) return;
+    try {
+      ctx.drawImage(img, 0, 0);
+    } catch {
+      return;
+    }
     ctx.lineWidth = 2;
     ctx.strokeStyle = "#e8a85a";
     ctx.fillStyle = "#e8a85a";
@@ -63,8 +71,28 @@ export function VisionPanel() {
       setOut(text);
       const json = JSON.parse(text) as { detections: Det[] };
       requestAnimationFrame(() => drawDets(json.detections || []));
+      const count = json.detections?.length || 0;
+      const saved = await rememberLab(settings, {
+        lab: "vision",
+        action: "detect",
+        ok: true,
+        summary: `${file.name} (${file.size} B) → ${count} detections`,
+        requestPreview: file.name,
+        responsePreview: text,
+      });
+      if (saved) setTick((n) => n + 1);
     } catch (e) {
-      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+      const message = e instanceof ApiError ? `${e.message}\n${e.body}` : String(e);
+      setErr(message);
+      const saved = await rememberLab(settings, {
+        lab: "vision",
+        action: "detect",
+        ok: false,
+        summary: message.slice(0, 180),
+        requestPreview: file.name,
+        responsePreview: message,
+      });
+      if (saved) setTick((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -134,6 +162,7 @@ export function VisionPanel() {
         <h2>Response</h2>
         <div className="pre">{out || "—"}</div>
       </div>
+      <LabHistory lab="vision" tick={tick} />
     </>
   );
 }

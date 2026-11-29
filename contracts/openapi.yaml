@@ -1,12 +1,13 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
     Phase 2C/2D model-registry + train (stub|ultralytics) + object store (mock|fs|s3) +
-    dataset stage + activate→vision materialize on :8091, Ops Console on :8092, mgmt :8093.
+    dataset stage + activate→vision materialize + production rollback + ops playground
+    history + train worker status on :8091, Ops Console on :8092, mgmt :8093.
     Product grounding, galleries, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
 servers:
@@ -33,6 +34,7 @@ tags:
   - name: models
   - name: datasets
   - name: train
+  - name: ops
 paths:
   /health:
     get:
@@ -669,6 +671,116 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /v1/models/{modelKey}/rollback:
+    post:
+      tags: [models]
+      summary: Roll production back to the previous artifact and materialize it
+      description: |
+        Activates `previousProductionVersion` (or an explicit version), writes the
+        weight into `REGISTRY_MATERIALIZE_DIR` when set, and POSTs `VISION_RELOAD_URL`
+        when set. A second call swaps back to the version this rollback replaced.
+        Ops Console then runs the same vision detect smoke as Promote.
+      operationId: rollbackModel
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelRollbackRequest"
+      responses:
+        "200":
+          description: Rolled-back production version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDeployResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/ops/history:
+    get:
+      tags: [ops]
+      summary: List ops playground runs for comparison
+      description: Ops comparison log only — not a tenant CMS or dataset store.
+      operationId: listPlaygroundHistory
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: lab
+          in: query
+          schema:
+            type: string
+            enum: [gateway, face, vision]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaygroundEventListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [ops]
+      summary: Record one playground or lab run
+      operationId: recordPlaygroundHistory
+      servers:
+        - url: http://localhost:8091
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundEventCreate"
+      responses:
+        "201":
+          description: Stored event
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaygroundEvent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/ops/history/{eventId}:
+    delete:
+      tags: [ops]
+      summary: Delete one playground history event
+      operationId: deletePlaygroundHistory
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
   /v1/datasets/stage:
     post:
       tags: [datasets]
@@ -794,6 +906,49 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/Error"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/train/workers:
+    get:
+      tags: [train]
+      summary: Training worker status (GPU empty until a worker reports)
+      description: |
+        Always includes a process-local queue worker. `available` is true only when
+        some worker posted GPU fields. CI and hosts without NVIDIA stay `available: false`.
+      operationId: listTrainWorkers
+      servers:
+        - url: http://localhost:8091
+      responses:
+        "200":
+          description: Worker snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainWorkersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/train/workers/report:
+    post:
+      tags: [train]
+      summary: Worker heartbeat including optional GPU metrics
+      operationId: reportTrainWorker
+      servers:
+        - url: http://localhost:8091
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrainWorkerReport"
+      responses:
+        "200":
+          description: Stored report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainWorker"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "400":
           $ref: "#/components/responses/Error"
 components:
@@ -1364,6 +1519,10 @@ components:
           description: e.g. detect | pose
         isCurrent:
           type: boolean
+        stage:
+          type: string
+          enum: [staging, production]
+          description: production once activated; kept after a newer version is promoted
         createdAt:
           type: string
           format: date-time
@@ -1397,6 +1556,9 @@ components:
           type: string
         currentVersion:
           type: string
+        previousProductionVersion:
+          type: string
+          description: Production version replaced by the latest activate
         versions:
           type: array
           items:
@@ -1461,6 +1623,15 @@ components:
           type: string
         entry:
           $ref: "#/components/schemas/ModelVersionEntry"
+        rolledBackFrom:
+          type: string
+          description: Production version replaced by rollback
+    ModelRollbackRequest:
+      type: object
+      properties:
+        version:
+          type: string
+          description: Explicit version to restore. Default is previousProductionVersion.
     DatasetStageResponse:
       type: object
       required: [datasetId, datasetUri, bytes]
@@ -1520,12 +1691,30 @@ components:
           additionalProperties: true
         error:
           type: string
+        logs:
+          type: array
+          items:
+            type: string
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrainEpochPoint"
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+    TrainEpochPoint:
+      type: object
+      required: [epoch]
+      properties:
+        epoch:
+          type: integer
+        loss:
+          type: number
+        accuracy:
+          type: number
     TrainJobListResponse:
       type: object
       required: [items]
@@ -1534,3 +1723,117 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TrainJob"
+    GpuStatus:
+      type: object
+      properties:
+        name:
+          type: string
+        utilization:
+          type: number
+          description: Percent 0-100 when a worker reported it
+        memoryUsedMb:
+          type: integer
+        memoryTotalMb:
+          type: integer
+    TrainWorker:
+      type: object
+      required: [workerId]
+      properties:
+        workerId:
+          type: string
+        status:
+          type: string
+          enum: [idle, busy, unavailable, offline]
+        backend:
+          type: string
+        currentJobId:
+          type: string
+        gpu:
+          $ref: "#/components/schemas/GpuStatus"
+        reportedAt:
+          type: string
+          format: date-time
+        detail:
+          type: string
+    TrainWorkerReport:
+      type: object
+      required: [workerId]
+      properties:
+        workerId:
+          type: string
+        status:
+          type: string
+          enum: [idle, busy, unavailable, offline]
+        backend:
+          type: string
+        currentJobId:
+          type: string
+        gpu:
+          $ref: "#/components/schemas/GpuStatus"
+        detail:
+          type: string
+    TrainWorkersResponse:
+      type: object
+      required: [available, detail]
+      properties:
+        available:
+          type: boolean
+          description: True only when a report included GPU fields
+        detail:
+          type: string
+        queuedJobs:
+          type: integer
+        runningJobs:
+          type: integer
+        workers:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrainWorker"
+    PlaygroundEventCreate:
+      type: object
+      required: [lab, action, summary]
+      properties:
+        lab:
+          type: string
+          enum: [gateway, face, vision]
+        action:
+          type: string
+        ok:
+          type: boolean
+          default: true
+        summary:
+          type: string
+        requestPreview:
+          type: string
+        responsePreview:
+          type: string
+    PlaygroundEvent:
+      type: object
+      required: [id, lab, action, summary, createdAt]
+      properties:
+        id:
+          type: string
+        lab:
+          type: string
+          enum: [gateway, face, vision]
+        action:
+          type: string
+        ok:
+          type: boolean
+        summary:
+          type: string
+        requestPreview:
+          type: string
+        responsePreview:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    PlaygroundEventListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaygroundEvent"

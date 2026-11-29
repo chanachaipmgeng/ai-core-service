@@ -300,6 +300,41 @@ class AiCoreClient:
             .json()
         )
 
+    def rollback_model(self, model_key: str, version: str | None = None) -> dict[str, Any]:
+        body = {"version": version} if version else None
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/models/{model_key}/rollback", json=body)
+            .raise_for_status()
+            .json()
+        )
+
+    def list_train_workers(self) -> dict[str, Any]:
+        return self._client.get(f"{self.registry_base_url}/v1/train/workers").raise_for_status().json()
+
+    def report_train_worker(self, body: dict[str, Any]) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/train/workers/report", json=body)
+            .raise_for_status()
+            .json()
+        )
+
+    def list_playground_history(self, *, lab: str | None = None, limit: int = 50) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if lab:
+            params["lab"] = lab
+        return (
+            self._client.get(f"{self.registry_base_url}/v1/ops/history", params=params)
+            .raise_for_status()
+            .json()
+        )
+
+    def record_playground_event(self, body: dict[str, Any]) -> dict[str, Any]:
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/ops/history", json=body)
+            .raise_for_status()
+            .json()
+        )
+
 
 class AsyncAiCoreClient:
     def __init__(
@@ -402,5 +437,24 @@ class AsyncAiCoreClient:
 
     async def get_train_job(self, job_id: str) -> dict[str, Any]:
         resp = await self._client.get(f"{self.registry_base_url}/v1/train/jobs/{job_id}")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def rollback_model(self, model_key: str, version: str | None = None) -> dict[str, Any]:
+        body = {"version": version} if version else None
+        resp = await self._client.post(f"{self.registry_base_url}/v1/models/{model_key}/rollback", json=body)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def list_train_workers(self) -> dict[str, Any]:
+        resp = await self._client.get(f"{self.registry_base_url}/v1/train/workers")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def list_playground_history(self, *, lab: str | None = None, limit: int = 50) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if lab:
+            params["lab"] = lab
+        resp = await self._client.get(f"{self.registry_base_url}/v1/ops/history", params=params)
         resp.raise_for_status()
         return resp.json()

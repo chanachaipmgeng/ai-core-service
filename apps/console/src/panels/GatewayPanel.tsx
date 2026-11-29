@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
+import { LabHistory } from "../components/LabHistory";
 import { MicRecorder } from "../components/MicRecorder";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
+import { rememberLab } from "../services/history";
 import { useSettings } from "../state/SettingsContext";
 
 type Turn = { role: "user" | "assistant"; text: string; at: number };
@@ -28,6 +30,12 @@ export function GatewayPanel() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [voiceStatus, setVoiceStatus] = useState("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [tick, setTick] = useState(0);
+
+  async function note(action: string, ok: boolean, summary: string, requestPreview: string, responsePreview: string) {
+    await rememberLab(settings, { lab: "gateway", action, ok, summary, requestPreview, responsePreview });
+    setTick((n) => n + 1);
+  }
 
   async function playTts(text: string) {
     try {
@@ -87,12 +95,16 @@ export function GatewayPanel() {
       );
       const reply = body.text || "(empty)";
       setTurns((t) => [...t, { role: "assistant", text: reply, at: Date.now() }]);
-      setOut(JSON.stringify(body, null, 2));
+      const raw = JSON.stringify(body, null, 2);
+      setOut(raw);
       setVoiceStatus(`LLM · ${body.provider || "?"} · ${body.model}`);
+      await note("generate", true, reply.slice(0, 180), trimmed, raw);
       if (autoSpeak) await playTts(reply);
     } catch (e) {
-      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+      const message = e instanceof ApiError ? `${e.message}\n${e.body}` : String(e);
+      setErr(message);
       setVoiceStatus("LLM failed — set GOOGLE_API_KEY on gateway for live answers");
+      await note("generate", false, message.slice(0, 180), trimmed, message);
     } finally {
       setBusy(false);
     }
@@ -142,9 +154,13 @@ export function GatewayPanel() {
           }),
         },
       );
-      setOut(JSON.stringify(body, null, 2));
+      const raw = JSON.stringify(body, null, 2);
+      setOut(raw);
+      await note("generate", true, body.text || "(empty)", prompt, raw);
     } catch (e) {
-      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+      const message = e instanceof ApiError ? `${e.message}\n${e.body}` : String(e);
+      setErr(message);
+      await note("generate", false, message.slice(0, 180), prompt, message);
     } finally {
       setBusy(false);
     }
@@ -176,9 +192,13 @@ export function GatewayPanel() {
         acc += dec.decode(value, { stream: true });
         setStreamBuf(acc);
       }
-      setOut(acc || "(empty stream)");
+      const finalText = acc || "(empty stream)";
+      setOut(finalText);
+      await note("stream", true, finalText.slice(0, 180), prompt, finalText);
     } catch (e) {
-      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+      const message = e instanceof ApiError ? `${e.message}\n${e.body}` : String(e);
+      setErr(message);
+      await note("stream", false, message.slice(0, 180), prompt, message);
     } finally {
       setBusy(false);
     }
@@ -204,9 +224,13 @@ export function GatewayPanel() {
           (v) => `[${v.length} dims, head=${v.slice(0, 4).map((x) => x.toFixed(3)).join(", ")}…]`,
         ),
       };
-      setOut(JSON.stringify(preview, null, 2));
+      const raw = JSON.stringify(preview, null, 2);
+      setOut(raw);
+      await note("embed", true, `${body.dims}-d ${body.model}`, embedText, raw);
     } catch (e) {
-      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+      const message = e instanceof ApiError ? `${e.message}\n${e.body}` : String(e);
+      setErr(message);
+      await note("embed", false, message.slice(0, 180), embedText, message);
     } finally {
       setBusy(false);
     }
@@ -350,6 +374,7 @@ export function GatewayPanel() {
         <h2>Last raw response</h2>
         <div className="pre">{out || "—"}</div>
       </div>
+      <LabHistory lab="gateway" tick={tick} />
     </>
   );
 }

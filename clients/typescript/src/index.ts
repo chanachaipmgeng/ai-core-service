@@ -31,6 +31,8 @@ export type TrainJob = {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   modelKey?: string;
   metrics?: Record<string, unknown>;
+  logs?: string[];
+  history?: Array<{ epoch: number; loss?: number | null; accuracy?: number | null }>;
 };
 
 export class AiCoreClient {
@@ -323,6 +325,36 @@ export class AiCoreClient {
       { method: "POST", headers: { "X-API-Key": this.apiKey } },
     );
     if (!res.ok) throw new Error(`cancelTrainJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async rollbackModel(modelKey: string, version?: string): Promise<Record<string, unknown>> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/models/${encodeURIComponent(modelKey)}/rollback`,
+      {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify(version ? { version } : {}),
+      },
+    );
+    if (!res.ok) throw new Error(`rollbackModel ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async listTrainWorkers(): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.registryBaseUrl}/v1/train/workers`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`listTrainWorkers ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async listPlaygroundHistory(lab?: string): Promise<{ items: Array<Record<string, unknown>> }> {
+    const q = lab ? `?lab=${encodeURIComponent(lab)}` : "";
+    const res = await fetch(`${this.registryBaseUrl}/v1/ops/history${q}`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`listPlaygroundHistory ${res.status}: ${await res.text()}`);
     return res.json();
   }
 }

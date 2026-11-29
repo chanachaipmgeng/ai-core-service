@@ -22,12 +22,16 @@ def client(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("TRAIN_STUB_DURATION_MS", "50")
 
     from app.core.settings import get_settings
+    from app.services.registry.history import reset_history_store
     from app.services.registry.store import reset_store_cache
     from app.services.registry.train import reset_train_store
+    from app.services.registry.workers import reset_worker_reports
 
     get_settings.cache_clear()
     reset_store_cache()
     reset_train_store()
+    reset_history_store()
+    reset_worker_reports()
 
     from app.main import app
 
@@ -37,6 +41,8 @@ def client(monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
     reset_store_cache()
     reset_train_store()
+    reset_history_store()
+    reset_worker_reports()
 
 
 @pytest.fixture()

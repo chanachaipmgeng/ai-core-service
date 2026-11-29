@@ -82,7 +82,10 @@ AI_CORE_REGISTRY_URL=http://<ai-core-host>:8091
 `vision_models` volume (`REGISTRY_MATERIALIZE_DIR=/models`). Product vision
 `modelId` must equal registry `modelKey`. Stage datasets via
 `POST /v1/datasets/stage` → `datasetUri` for `/v1/train/jobs`. Ops Console
-Registry panel: **Promote & smoke**.
+Registry panel: **Promote & smoke** and **Rollback** (previous production
+artifact, materialize, vision reload, detect smoke). Train lab shows the job
+queue, loss/accuracy, logs, and worker status (`available: false` until a
+worker POSTs GPU metrics).
 
 Optional IVAP train dual-path (no product PR required for core): keep Postgres as
 job/catalog SoT; when ready, point jobs at mgmt/registry

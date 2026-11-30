@@ -6,6 +6,8 @@ pydantic>=2.9.0
 pydantic-settings>=2.6.0
 python-multipart>=0.0.12
 pypdf>=5,<7
+# CPU page rasterizer for scanned PDFs (PDFium wheel). No GPU, no poppler.
+pypdfium2>=4,<6
 numpy>=1.26.0
 # CPU PNG/JPEG OCR for the mgmt BFF (RapidOCR ONNX). No GPU.
 rapidocr-onnxruntime>=1.4.4,<1.5

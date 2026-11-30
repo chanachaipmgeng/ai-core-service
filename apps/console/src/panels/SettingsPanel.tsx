@@ -1,4 +1,5 @@
 import { PageHeader } from "../components/PageHeader";
+import { ServingConfig } from "../components/ServingConfig";
 import { CORE_PROCESSES } from "../services/catalog";
 import { useSettings } from "../state/SettingsContext";
 
@@ -81,6 +82,7 @@ export function SettingsPanel() {
           ))}
         </div>
       </div>
+      <ServingConfig />
     </>
   );
 }

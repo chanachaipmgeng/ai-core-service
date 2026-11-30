@@ -11,7 +11,7 @@ Shared AI core for MyHR / IVAP product repos.
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
 | `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/*` proxy, jobs, OCR, RAG, stream status, guardrails, inference adapters, projects, usage, audit, dataset/gallery images |
 
-OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.11.0).
+OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.12.0).
 
 - ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**, Postgres ops store **012**, dataset/gallery images **013**, target services **014**)
 
@@ -49,7 +49,7 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 - `POST /v1/core/rag/documents`, `/query`, and `/ingest` — chunk, embed, rerank inside `project_id`  
 - `POST /v1/core/stream/sources` — register RTSP, WebRTC, or audio, then a status job  
 - `POST /v1/core/guardrails/check` and `/eval` — rules, and a failed eval can block promote  
-- `GET /v1/core/inference/health` — Triton stays `live: false`; vLLM/TGI chat forwards only when configured  
+- `GET /v1/core/inference/health` — `TRITON_URL`, `VLLM_URL`, `TGI_URL`, `LLM_MODEL_ID` show configured or not. Health is a probe. Triton stays `live: false`. Chat stays 503 until the vLLM or TGI URL answers  
 - `/v1/core/*` — `X-API-Key` or Bearer bound to `project_id`, plus rate limit, token quota, and a per-project circuit breaker  
 - `POST /v1/mgmt/projects` and `POST /v1/mgmt/projects/{id}/keys` — service key. The raw key is returned once; the store keeps sha256. Scopes are gateway, face, vision, registry, ocr, rag, stream, guardrails, inference  
 - `GET /v1/mgmt/usage` and `GET /v1/mgmt/audit?project_id=` — requests, tokens, average latency, and the call log  
@@ -62,21 +62,22 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 | Call | What runs |
 |---|---|
 | OCR text and multipart text | UTF-8 decode |
-| OCR PDF | `pypdf` text layer. Pages are not rendered |
+| OCR PDF with a text layer | `pypdf` text layer. Pages are not rasterized |
+| OCR scanned PDF | `pypdfium2` rasterizes pages, then RapidOCR. `engine=rapidocr`, `pixel_ocr=true`, `live_model=false`. Empty recognition stays empty |
 | OCR PNG and JPEG | RapidOCR (ONNX, CPU). `engine=rapidocr`, `pixel_ocr=true`, `live_model=false` |
 | OCR `url` | HTTP GET, then the same reader |
 | RAG hash embed, chunk, store, query | Local token hash, stored for `project_id`, cosine plus lexical overlap on that index |
 | RAG `RAG_EMBED_BACKEND=gateway` | HTTP `POST` to the gateway `/v1/embeddings`. A failure is returned as-is |
 | Guardrail check and eval | Email, phone, Luhn, Thai-id checksum, and injection phrases |
 | Promote after a failed blocking eval | The BFF returns 409 and does not call registry |
-| Inference health with a URL set | HTTP probe of that endpoint |
-| `POST /v1/core/inference/llm/chat` when vLLM or TGI is configured | HTTP forward to `/v1/chat/completions` |
+| Inference health with a URL set | HTTP probe of that endpoint. The URL is not returned |
+| `POST /v1/core/inference/llm/chat` when vLLM or TGI answers | HTTP forward to `/v1/chat/completions` |
 
 ## What stays a stub
 
 | Surface | What it does not do |
 |---|---|
-| Scanned PDF OCR | No page render. An empty text layer stays empty. `pixel_ocr` is false |
+| Scanned PDF when `pypdfium2` is missing | Pages are not rasterized. `engine=none`. No invented text |
 | Other images (GIF, WebP, BMP) | Not read. `engine=none`. No invented text |
 | OCR job with no document | Status only |
 | Video job | Status only |
@@ -84,7 +85,7 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 | Hash embeddings | Not a neural model. `live_model` is false. The stored index still uses these vectors unless `RAG_EMBED_BACKEND=gateway` |
 | Guardrails | Rules only. `model_invoked` is false |
 | Triton adapter | Health can show a configured endpoint answered. `live` stays false. Infer returns 503 |
-| vLLM/TGI with no URL | `available` is false. No local completion is invented |
+| vLLM/TGI with no URL, or a URL that does not answer | `available` is false. Chat is 503. No local completion is invented |
 | Face and vision serving | Still the in-process engines. Detect is not routed through Triton |
 
 ## Quick start — registry (mock + stub train)

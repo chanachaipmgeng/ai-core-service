@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CORE_JOB_TYPES,
   JOB_TYPE_NOTES,
+  SERVING_ENV_NAMES,
+  SERVING_NOTE,
   SURFACE_NOTES,
   TRITON_INFER_OFFERED,
   adapterFacts,
@@ -14,6 +16,7 @@ import {
   ocrDocumentBody,
   ragIngestBody,
   ragQueryBody,
+  servingConfigRows,
   readWatchedJobIds,
   rememberJobId,
   streamSourceBody,
@@ -139,7 +142,33 @@ describe("inference adapter facts", () => {
     expect(JOB_TYPE_NOTES.video).toContain("Status only");
     expect(SURFACE_NOTES.ocr).toContain("pixel_ocr=true");
     expect(SURFACE_NOTES.ocr).toContain("RapidOCR");
+    expect(SURFACE_NOTES.ocr).toContain("no text layer");
     expect(SURFACE_NOTES.rag).toContain("project_id");
     expect(SURFACE_NOTES.rag).toContain("postgres");
+  });
+
+  it("shows the same serving names as configured or not, and does not offer a try", () => {
+    expect([...SERVING_ENV_NAMES]).toEqual(["TRITON_URL", "VLLM_URL", "TGI_URL", "LLM_MODEL_ID"]);
+    expect(SERVING_NOTE).toContain("Health is a probe");
+    expect(SERVING_NOTE).toContain("Triton infer stays 503");
+    expect(SURFACE_NOTES.adapters).toBe(SERVING_NOTE);
+    expect(servingConfigRows(null).map((row) => row.configured)).toEqual([null, null, null, null]);
+    const health: InferenceHealth = {
+      triton: { live: false, serving: false, engine: "stub" },
+      llm: { configured: false, available: false, engine: "stub" },
+      note: SERVING_NOTE,
+      settings: [
+        { name: "TRITON_URL", configured: true },
+        { name: "VLLM_URL", configured: false },
+        { name: "TGI_URL", configured: false },
+        { name: "LLM_MODEL_ID", configured: true },
+      ],
+    };
+    expect(servingConfigRows(health)).toEqual([
+      { name: "TRITON_URL", configured: true },
+      { name: "VLLM_URL", configured: false },
+      { name: "TGI_URL", configured: false },
+      { name: "LLM_MODEL_ID", configured: true },
+    ]);
   });
 });

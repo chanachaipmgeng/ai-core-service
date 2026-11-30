@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-29)
+Accepted (2026-11-29). The queue and the limiter below still match the code. OCR execution, the RAG index, stream registration, guardrails, and `OPS_STORE_BACKEND=postgres` were decided later ([ADR-012](012-postgres-ops-store.md), [ADR-014](014-target-services.md), [ADR-015](015-image-ocr-and-vector-rag.md)). Sentences that say an OCR job is status-only, or that Postgres is not part of core, are this ADR's original decision.
 
 ## Context
 

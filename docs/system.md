@@ -1,0 +1,78 @@
+# What is running
+
+Picture of `main` (OpenAPI 0.12.0). Work that is not here is [`docs/ops/remaining-work.md`](ops/remaining-work.md).
+
+## Processes
+
+| Process | Port | Role |
+|---|---|---|
+| Gateway `apps/gateway` | 8088 | LLM generate/stream, STT, TTS, text embeddings |
+| Face `apps/face` | 8089 | detect, embed, quality, liveness, compare |
+| Vision `apps/vision` | 8090 | YOLO detect, batch, models. Not face |
+| Registry `apps/registry` | 8091 | models, activate/deploy/rollback, dataset stage, train, playground history |
+| Ops Console `apps/console` | 8092 | ops/dev UI. Browser calls go through the BFF |
+| Mgmt BFF `apps/mgmt` | 8093 | the only door |
+
+Each process has `/health` and `/ready`. CI stays on mock and stub (`FACE_ENGINE=mock`, `VISION_ENGINE=mock`, `REGISTRY_BACKEND=mock`, `TRAIN_BACKEND=stub`). Pytest uses `OPS_STORE_BACKEND=memory`.
+
+## BFF routes
+
+`X-API-Key` or `Authorization: Bearer` on `/v1/core/*` resolves to `project_id`. The store keeps the sha256 of an issued key. The raw key is returned once. `X-Tenant-Id` is log-only.
+
+- `GET /v1/mgmt/status`, `GET /v1/mgmt/catalog`
+- `/v1/core/{gateway,face,vision,registry}/*` reverse proxy
+- `POST /v1/core/jobs` returns `job_id`. Poll `GET /v1/core/jobs/{job_id}` or pass `webhook_url`. Queue is `JOB_QUEUE_BACKEND=memory` (worker inside the BFF) or `redis` (`python -m app.jobs.worker`). Train hands off when `JOB_TRAIN_EXECUTOR=registry`. OCR and RAG run when the payload has work. Video and stream jobs record status only
+- `POST /v1/core/ocr` and `POST /v1/core/ocr/batch` — UTF-8, a digital PDF text layer (`pypdf`), scanned PDF pages (`pypdfium2` then RapidOCR), PNG/JPEG pixels (RapidOCR). `live_model` stays false
+- `POST /v1/core/rag/documents`, `/query`, `/ingest` — chunk, embed, cosine-plus-lexical rerank for one `project_id`. Default embedder is the local hash. `RAG_EMBED_BACKEND=gateway` calls the gateway and does not fall back
+- `POST /v1/core/stream/sources` — register `rtsp`, `webrtc`, or `audio`. `ingest` stays false
+- `POST /v1/core/guardrails/check` and `/eval` — rules. A failed eval with `block_promote` makes that project's promote return 409
+- `GET /v1/core/inference/health`, `POST /v1/core/inference/triton/{vision|face}` (always 503), `POST /v1/core/inference/llm/chat` (forwards only after vLLM or TGI answers)
+- Projects, keys, usage, audit, GPU report, and dataset/gallery images under `/v1/mgmt/*`
+
+Rate limit, token quota, and a per-project circuit breaker run on `/v1/core/*` (`CONTROLS_BACKEND=memory` or `redis`).
+
+## Console
+
+Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Train, Datasets, Registry, Jobs, OCR, RAG, Streams, Guardrails, Adapters, Usage / GPU, Audit, Settings. Copy-code samples target `/v1/core/*`. The Face lab gallery stays in the browser. Dataset and gallery images on the Datasets screen are ops metadata, not the product enroll store.
+
+## Postgres
+
+`OPS_STORE_BACKEND=postgres` is the same ops store. Mgmt compose starts Postgres 16. Tables, created on startup, with no migration tool and no vector extension:
+
+`projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF).
+
+On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations and guardrail eval results stay in the BFF process. In-flight count and the half-open probe reset on process start.
+
+`memory` and `fs` keep the rate window, spent tokens, and circuit breaker in the process. `fs` writes the RAG index to `OPS_STORE_DIR/rag.json`.
+
+## Artifact store
+
+`REGISTRY_BACKEND=mock|fs|s3`. Bytes live at `blobs/{sha256}` (registry weights and ops image bytes on the same path). `s3` is MinIO in `deploy/docker-compose.registry.minio.yml`. Activate/deploy writes `{modelKey}.pt` into `REGISTRY_MATERIALIZE_DIR` when that directory is set. Playground history stays on the registry process.
+
+## Dual-path
+
+These names are for product repos. This service does not read them.
+
+| Flag | Effect |
+|---|---|
+| `AI_CORE_MGMT_URL` empty | product keeps its local engine |
+| `AI_CORE_MGMT_URL=http://<host>:8093` | product calls this BFF |
+| `AI_CORE_API_KEY` | same secret as `CORE_API_KEYS` |
+| `AI_CORE_URL` or `AI_CORE_GATEWAY_URL` | direct gateway |
+| `AI_CORE_FACE_URL`, `AI_CORE_VISION_URL`, `AI_CORE_REGISTRY_URL` | direct process URLs |
+| `AI_CORE_TRAIN` | product opt-in for train jobs. Postgres in the product stays the job catalog |
+
+## GPU settings
+
+One set, in `.env.example`, `deploy/docker-compose.mgmt.yml`, BFF settings, and the console Adapters and Settings screens. Health is a probe. The URL is not returned.
+
+| Name | What it does now |
+|---|---|
+| `TRITON_URL` | Probe vision and face. `live` stays false. Infer stays 503 |
+| `VLLM_URL` | Chat forwards only after this URL answers |
+| `TGI_URL` | Same rule |
+| `LLM_MODEL_ID` | Fills `model` when the chat body omits it. Does not invent a completion |
+
+When both LLM URLs are set, `LLM_SERVING_BACKEND` must be `vllm` or `tgi`. An empty `TRITON_URL` still honors `TRITON_VISION_URL` and `TRITON_FACE_URL`. Those two are not on the console checklist. `VISION_TRITON_URL` on the vision process does not change detect: the Triton client returns nothing and the in-process engine runs.
+
+Compose does not start Triton, vLLM, or TGI. Face, vision, and train CUDA images are overlays (`deploy/docker-compose.face.gpu.yml`, `vision.gpu.yml`, `registry.gpu.yml`). The recipe is [`docs/ops/oneshot-runtime.md`](ops/oneshot-runtime.md). Default images stay mock and stub.

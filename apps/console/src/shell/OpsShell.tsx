@@ -86,10 +86,10 @@ export function OpsShell() {
   }
 
   return (
-    <div className="flex min-h-screen bg-paper font-sans text-ink antialiased">
+    <div className="shell-root flex min-h-screen font-sans text-ink antialiased">
       <a
         href="#console-main"
-        className="sr-only !text-accent focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:shadow-sm"
+        className="sr-only !text-accent focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-xl focus:bg-panel focus:px-3 focus:py-2 focus:shadow-sm"
       >
         Skip to screen
       </a>
@@ -102,7 +102,7 @@ export function OpsShell() {
           <div className="flex items-center gap-3 px-3 py-2 lg:hidden">
             <button
               type="button"
-              className="rounded-md border border-line bg-panel px-2.5 py-1 text-[13px] font-medium text-ink"
+              className="rounded-xl border border-line bg-panel px-2.5 py-1 text-[13px] font-medium text-ink"
               aria-expanded={menuOpen}
               aria-controls="shell-menu"
               onClick={() => setMenuOpen((open) => !open)}
@@ -125,19 +125,19 @@ export function OpsShell() {
           <div className="fixed inset-0 z-40 lg:hidden">
             <button
               type="button"
-              className="absolute inset-0 bg-ink/40"
+              className="shell-scrim absolute inset-0 bg-ink/30"
               aria-label="Close menu"
               onClick={() => setMenuOpen(false)}
             />
             <div
               id="shell-menu"
-              className="absolute inset-y-0 left-0 flex w-[min(100%,280px)] flex-col bg-panel shadow-lg"
+              className="shell-menu absolute inset-y-0 left-0 flex w-[min(100%,280px)] flex-col bg-panel shadow-lg"
             >
               <div className="flex items-center justify-between border-b border-line px-3 py-2">
                 <Brand compact />
                 <button
                   type="button"
-                  className="rounded-md px-2 py-1 text-[13px] text-muted"
+                  className="rounded-xl px-2 py-1 text-[13px] text-muted"
                   onClick={() => setMenuOpen(false)}
                 >
                   Close
@@ -148,7 +148,9 @@ export function OpsShell() {
           </div>
         ) : null}
         <main id="console-main" tabIndex={-1} className="min-w-0 flex-1 overflow-x-auto px-3 py-4 sm:px-5 lg:px-6">
-          <Outlet />
+          <div key={location.pathname} className="shell-panel">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>
@@ -169,7 +171,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
 
 function ShellNav() {
   return (
-    <nav aria-label="Console" className="flex-1 overflow-y-auto px-2 pb-4">
+    <nav aria-label="Console" className="shell-nav flex-1 overflow-y-auto px-2 pb-4">
       {SHELL_NAV.map((group) => (
         <div key={group.id} className="mt-3 first:mt-2">
           <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">
@@ -183,7 +185,7 @@ function ShellNav() {
                 end={item.id === "overview"}
                 className={({ isActive }) =>
                   [
-                    "rounded-md px-2 py-1.5 text-[13px] leading-5 !no-underline",
+                    "rounded-xl px-2 py-1.5 text-[13px] leading-5 !no-underline",
                     isActive
                       ? "bg-accent-soft font-semibold !text-accent shadow-[inset_2px_0_0_var(--color-accent)]"
                       : "!text-muted hover:bg-paper hover:!text-ink",
@@ -203,7 +205,7 @@ function ShellNav() {
 function TritonMark() {
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-md border border-line bg-paper px-2 py-1 text-[11px] font-medium text-muted"
+      className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper px-2 py-1 text-[11px] font-medium text-muted"
       title="Triton serving stays a stub. live stays false, and this console does not offer infer."
     >
       <span className="h-1.5 w-1.5 rounded-full border border-current" aria-hidden />
@@ -223,7 +225,7 @@ function ProjectSwitcher({
 }) {
   if (view.status === "loading") {
     return (
-      <div className="min-w-0 flex-1" data-directory="loading">
+      <div className="shell-state min-w-0 flex-1" data-directory="loading">
         <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">Project</div>
         <p role="status" className="mt-1 text-[13px] text-muted">
           Loading projects…
@@ -234,7 +236,7 @@ function ProjectSwitcher({
 
   if (view.status === "error") {
     return (
-      <div className="min-w-0 flex-1" data-directory="error" role="alert">
+      <div className="shell-state min-w-0 flex-1" data-directory="error" role="alert">
         <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">Project</div>
         <p className="error mt-1">Projects did not load</p>
         <p className="mt-0.5 break-words font-mono text-[11px] leading-4 text-muted">{view.message}</p>
@@ -247,7 +249,7 @@ function ProjectSwitcher({
 
   if (view.status === "empty") {
     return (
-      <div className="min-w-0 flex-1" data-directory="empty" role="status">
+      <div className="shell-state min-w-0 flex-1" data-directory="empty" role="status">
         <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">Project</div>
         <p className="mt-1 text-[13px] text-ink">
           No projects yet.{" "}
@@ -260,7 +262,7 @@ function ProjectSwitcher({
   }
 
   return (
-    <div className="min-w-0 flex-1" data-directory="ready">
+    <div className="shell-state min-w-0 flex-1" data-directory="ready">
       <label className="block max-w-md" htmlFor="shell-project">
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">Project</span>
         <select

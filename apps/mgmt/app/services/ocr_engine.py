@@ -1,9 +1,10 @@
-"""Read text, a digital PDF text layer, and PNG/JPEG pixels.
+"""Read text, a PDF, and PNG/JPEG pixels.
 
 PNG and JPEG are read with RapidOCR (ONNX, CPU). The recognized text is the
 model output. Undecodable images and other formats return empty pages.
 ``live_model`` stays false: this is in-process, not Triton or a remote server.
-A PDF with no text layer is not rendered. ``pypdf`` reads the text layer only.
+A PDF text layer is read with ``pypdf``. When that layer is empty, pages are
+rasterized with ``pypdfium2`` (CPU) and read with RapidOCR. No text is invented.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ _RASTER_TYPES = {"image/png", "image/jpeg", "image/jpg"}
 _RASTER_SUFFIXES = {".png", ".jpg", ".jpeg"}
 _TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".html", ".log", ".text"}
 _PAGE_CHAR_CAP = 100_000
+_PDF_RASTER_PAGE_CAP = 8
+_PDF_RASTER_SCALE = 2
 _engine: Any = None
 _engine_lock = threading.Lock()
 
@@ -38,10 +41,11 @@ def require_image_ocr() -> None:
     """Fail closed when the CPU OCR packages are missing. Do not invent text."""
     try:
         import PIL  # noqa: F401
+        import pypdfium2  # noqa: F401
         import rapidocr_onnxruntime  # noqa: F401
     except ImportError as exc:
         raise RuntimeError(
-            "Image OCR requires pillow and rapidocr-onnxruntime. "
+            "Image OCR requires pillow, pypdfium2, and rapidocr-onnxruntime. "
             "Install the mgmt requirements. Refusing to start rather than invent text."
         ) from exc
 
@@ -224,15 +228,91 @@ def _extract_pdf(data: bytes) -> dict[str, Any]:
     except Exception as exc:
         return _none(f"PDF could not be read ({exc.__class__.__name__}). No text was invented.")
     if not any(page["text"].strip() for page in pages):
-        return _result(
-            "pypdf",
-            pages,
-            "No text layer in this PDF. Pages were not rendered, so pixel OCR did not run.",
-        )
+        return _extract_scanned_pdf(data, page_count=len(pages))
     message = "Extracted the PDF text layer with pypdf."
     if truncated:
         message = "Extracted the PDF text layer with pypdf (truncated)."
     return _result("pypdf", pages, message)
+
+
+def _extract_scanned_pdf(data: bytes, page_count: int) -> dict[str, Any]:
+    rendered, error = _render_pdf_pages(data)
+    if error:
+        return _none(error)
+    if not rendered:
+        return _none("No text layer in this PDF, and no pages were rendered. No text was invented.")
+    ocr_pages: list[dict[str, Any]] = []
+    truncated = False
+    try:
+        for index, png in enumerate(rendered, start=1):
+            clipped, cut = _clip("\n".join(_recognize(png)))
+            truncated = truncated or cut
+            ocr_pages.append({"page": index, "text": clipped})
+    except OcrEngineUnavailable:
+        raise
+    except Exception as exc:
+        raise OcrEngineUnavailable(
+            f"Scanned PDF OCR failed ({exc.__class__.__name__}). No text was invented."
+        ) from exc
+    extra = ""
+    if page_count > len(rendered):
+        extra = f" {page_count - len(rendered)} page(s) were not rendered."
+    if not any(page["text"].strip() for page in ocr_pages):
+        message = (
+            "No text layer. Rasterized pages with pypdfium2 and read them with RapidOCR. "
+            "No text was recognized." + extra
+        )
+    elif truncated:
+        message = (
+            "No text layer. Rasterized pages with pypdfium2 and read them with RapidOCR (truncated)."
+            + extra
+        )
+    else:
+        message = "No text layer. Rasterized pages with pypdfium2 and read them with RapidOCR." + extra
+    return _result("rapidocr", ocr_pages, message, pixel_ocr=True)
+
+
+def _render_pdf_pages(data: bytes) -> tuple[list[bytes] | None, str | None]:
+    try:
+        import pypdfium2 as pdfium
+    except ImportError:
+        return None, (
+            "No text layer in this PDF. pypdfium2 is not installed, so pages were not "
+            "rasterized. No text was invented."
+        )
+    pdf = None
+    try:
+        pdf = pdfium.PdfDocument(data)
+        total = len(pdf)
+        if total <= 0:
+            return [], None
+        limit = min(total, _PDF_RASTER_PAGE_CAP)
+        pages: list[bytes] = []
+        for index in range(limit):
+            page = pdf[index]
+            bitmap = page.render(scale=_PDF_RASTER_SCALE)
+            try:
+                image = bitmap.to_pil()
+                buffer = io.BytesIO()
+                image.save(buffer, format="PNG")
+                pages.append(buffer.getvalue())
+            finally:
+                _close(bitmap)
+                _close(page)
+        return pages, None
+    except Exception as exc:
+        return None, (
+            f"No text layer in this PDF. Pages could not be rasterized ({exc.__class__.__name__}). "
+            "No text was invented."
+        )
+    finally:
+        _close(pdf)
+
+
+def _close(resource: Any) -> None:
+    close = getattr(resource, "close", None)
+    if callable(close):
+        close()
 
 
 def _extract_raster(data: bytes) -> dict[str, Any]:

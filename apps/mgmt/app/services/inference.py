@@ -2,18 +2,20 @@
 
 Health stays unavailable until that adapter's endpoint is configured. A
 configured Triton URL can be probed. ``live`` stays false, and infer is
-refused, so core does not pretend GPU serving is on. A configured vLLM or TGI
-URL is probed, and chat is a real forward to that process.
+refused, so core does not pretend GPU serving is on. vLLM or TGI chat is a
+real forward only after that URL answers a health probe. No completion is
+invented here.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
 
 from app.core.http_client import get_http_client
-from app.core.settings import Settings
+from app.core.settings import SERVING_NOTE, Settings
 
 _TRITON_PATHS = ("/v2/health/ready", "/v2/health/live")
 _LLM_PATHS = {
@@ -44,6 +46,8 @@ async def inference_health(settings: Settings) -> dict[str, Any]:
             "message": "Triton is not the live serving path. Vision and face stay in-process.",
         },
         "llm": llm,
+        "settings": settings.serving_settings(),
+        "note": SERVING_NOTE,
     }
 
 
@@ -112,12 +116,20 @@ async def forward_llm_chat(settings: Settings, body: bytes, content_type: str | 
     backend, url, problem = _llm_target(settings)
     if problem or not backend or not url:
         raise InferenceError(problem or "No vLLM or TGI endpoint is configured.", 503, "llm_unavailable")
+    reachable = await probe(url, _LLM_PATHS[backend], settings.inference_probe_timeout_seconds)
+    if not reachable:
+        raise InferenceError(
+            f"Configured {backend} endpoint did not answer. Chat stays off.",
+            503,
+            "llm_unavailable",
+        )
     client = get_http_client()
     headers = {"Content-Type": content_type or "application/json"}
+    payload = _with_configured_model(settings, body, content_type)
     try:
         response = await client.post(
             url.rstrip("/") + "/v1/chat/completions",
-            content=body,
+            content=payload,
             headers=headers,
             timeout=max(2.0, settings.inference_probe_timeout_seconds),
         )
@@ -141,22 +153,52 @@ async def probe(url: str, paths: tuple[str, ...], timeout: float) -> bool:
 
 
 def _triton_url(settings: Settings, target: str) -> str:
+    shared = (settings.triton_url or "").strip()
     if target == "vision":
-        return (settings.triton_vision_url or "").strip()
-    if target == "face":
-        return (settings.triton_face_url or "").strip()
-    return ""
+        specific = (settings.triton_vision_url or "").strip()
+    elif target == "face":
+        specific = (settings.triton_face_url or "").strip()
+    else:
+        return ""
+    return specific or shared
 
 
 def _llm_target(settings: Settings) -> tuple[str | None, str, str | None]:
     backend = (settings.llm_serving_backend or "").strip().lower()
+    vllm = (settings.vllm_url or "").strip()
+    tgi = (settings.tgi_url or "").strip()
     if backend in {"", "none", "stub"}:
+        if vllm and tgi:
+            return None, "", "VLLM_URL and TGI_URL are both set. Set LLM_SERVING_BACKEND to vllm or tgi."
+        if vllm:
+            return "vllm", vllm, None
+        if tgi:
+            return "tgi", tgi, None
         return None, "", None
     if backend not in _LLM_PATHS:
         return None, "", "LLM_SERVING_BACKEND must be vllm or tgi."
-    url = settings.vllm_url if backend == "vllm" else settings.tgi_url
-    url = (url or "").strip()
+    url = vllm if backend == "vllm" else tgi
     if not url:
         env = "VLLM_URL" if backend == "vllm" else "TGI_URL"
         return backend, "", f"LLM_SERVING_BACKEND={backend} but {env} is empty."
     return backend, url, None
+
+
+def _with_configured_model(settings: Settings, body: bytes, content_type: str | None) -> bytes:
+    """Fill a missing model from LLM_MODEL_ID. Do not invent a completion."""
+    model_id = (settings.llm_model_id or "").strip()
+    if not model_id:
+        return body
+    media = (content_type or "").split(";", 1)[0].strip().lower()
+    if media and media != "application/json":
+        return body
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        return body
+    if not isinstance(payload, dict):
+        return body
+    if str(payload.get("model") or "").strip():
+        return body
+    payload["model"] = model_id
+    return json.dumps(payload).encode()

@@ -6,6 +6,19 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# One GPU-cutover surface. The same names are in .env.example, deploy compose, and the Ops Console.
+SERVING_ENV_NAMES: tuple[str, ...] = (
+    "TRITON_URL",
+    "VLLM_URL",
+    "TGI_URL",
+    "LLM_MODEL_ID",
+)
+
+SERVING_NOTE = (
+    "Health is a probe. Chat and infer stay off until that URL answers. "
+    "A Triton probe does not set live, and Triton infer stays 503."
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -53,11 +66,14 @@ class Settings(BaseSettings):
     rag_chunk_size: int = 480
     rag_chunk_overlap: int = 80
     # Empty means the adapter is not configured. Triton is never marked live.
+    # TRITON_URL is the cutover knob. The per-target URLs apply only when it is empty.
+    triton_url: str = ""
     triton_vision_url: str = ""
     triton_face_url: str = ""
     llm_serving_backend: str = ""
     vllm_url: str = ""
     tgi_url: str = ""
+    llm_model_id: str = ""
     inference_probe_timeout_seconds: float = 2.0
     # Image bytes use the registry artifact path (blobs/{sha256}). mock is the pytest default.
     # This is not a second object store.
@@ -86,6 +102,18 @@ class Settings(BaseSettings):
             "vision": self.vision_url.rstrip("/"),
             "registry": self.registry_url.rstrip("/"),
         }
+
+    def serving_settings(self) -> list[dict[str, bool | str]]:
+        values = {
+            "TRITON_URL": self.triton_url,
+            "VLLM_URL": self.vllm_url,
+            "TGI_URL": self.tgi_url,
+            "LLM_MODEL_ID": self.llm_model_id,
+        }
+        return [
+            {"name": name, "configured": bool((values[name] or "").strip())}
+            for name in SERVING_ENV_NAMES
+        ]
 
 
 @lru_cache

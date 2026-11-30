@@ -8,6 +8,8 @@ pytest==8.3.4
 pytest-asyncio==0.25.0
 python-multipart==0.0.34
 pypdf==6.21.4
+# CPU page rasterizer for scanned PDFs. The wheel bundles PDFium. No GPU, no poppler.
+pypdfium2==5.15.2
 # CPU PNG/JPEG OCR. ONNX models ship in the wheel. No GPU.
 rapidocr-onnxruntime==1.4.4
 pillow==13.0.0

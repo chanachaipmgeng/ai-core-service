@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.11.0
+  version: 0.12.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -25,13 +25,15 @@ info:
     and rag_chunks). Embeddings are JSON and cosine runs in the BFF. No vector extension and no GraphRAG.
     Stream registrations and guardrail evals stay in memory.
     GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. Postgres keeps the last report.
-    OCR reads UTF-8 text, a digital PDF text layer (pypdf), and PNG/JPEG pixels (RapidOCR, CPU).
+    OCR reads UTF-8 text, a digital PDF text layer (pypdf), scanned PDF pages
+    (pypdfium2 raster plus RapidOCR, CPU), and PNG/JPEG pixels (RapidOCR, CPU).
     RAG chunks, embeds (hash, or the gateway when configured), stores the vectors for project_id,
     and reranks by querying that index.
     Stream registers an RTSP, WebRTC, or audio URL and a status job. It does not open the stream.
     Guardrails are rules. A failed eval can block promote for that project and model version.
-    Triton health stays unavailable until a URL is set, and live stays false. vLLM/TGI chat
-    forwards only when that endpoint is configured.
+    GPU cutover settings are TRITON_URL, VLLM_URL, TGI_URL, and LLM_MODEL_ID.
+    Health is a probe. Triton live stays false and Triton infer stays 503.
+    vLLM/TGI chat stays 503 until that URL is set and answers. No completion is invented.
     Ops /v1/mgmt/media is not the product gallery, enroll, or attendance source of truth.
     Product grounding, pipelines, GraphRAG, and tenant match stay in consumer apps.
     Product vision modelId must equal registry modelKey after activate/deploy.
@@ -1102,10 +1104,11 @@ paths:
       description: |
         Served by the management BFF. Accepts JSON `text`, `base64`, or `url`,
         or multipart `file`. A url is fetched with HTTP. UTF-8 text is decoded.
-        A digital PDF text layer is extracted with pypdf. Pages in a PDF are not
-        rendered. PNG and JPEG pixels are read with RapidOCR (ONNX, CPU) and
-        pixel_ocr is true. Other images and undecodable bytes return engine=none,
-        empty pages, and no invented text. live_model stays false. Requires the ocr scope.
+        A digital PDF text layer is extracted with pypdf. A PDF with no text layer
+        is rasterized with pypdfium2 (CPU) and read with RapidOCR. PNG and JPEG
+        pixels are read with RapidOCR (ONNX, CPU) and pixel_ocr is true. Other
+        images and undecodable bytes return engine=none, empty pages, and no
+        invented text. live_model stays false. Requires the ocr scope.
       operationId: readCoreOcr
       servers:
         - url: http://localhost:8093
@@ -1587,10 +1590,13 @@ paths:
       summary: Triton and vLLM/TGI adapter health
       description: |
         Unconfigured adapters are available=false and are not probed.
+        TRITON_URL, VLLM_URL, TGI_URL, and LLM_MODEL_ID are reported as configured
+        or not. The response does not echo the URLs.
         A configured Triton URL is probed. live and serving stay false, and
         engine stays stub. Triton infer is not offered.
-        vLLM or TGI is available only when LLM_SERVING_BACKEND and the matching
-        URL are set and the probe answers.
+        vLLM or TGI is available only when that URL is set and the probe answers.
+        If both VLLM_URL and TGI_URL are set, LLM_SERVING_BACKEND must be vllm or tgi.
+        Health is a probe. Chat stays off until that URL answers.
       operationId: getCoreInferenceHealth
       servers:
         - url: http://localhost:8093
@@ -1638,8 +1644,11 @@ paths:
       tags: [inference]
       summary: Forward chat to vLLM or TGI when configured
       description: |
-        503 llm_unavailable when no endpoint is configured. No local completion
-        is invented. A configured endpoint is a real POST to /v1/chat/completions.
+        503 llm_unavailable when no endpoint is configured, when both VLLM_URL and
+        TGI_URL are set without LLM_SERVING_BACKEND, or when the configured URL
+        does not answer. No local completion is invented. A URL that answers is
+        a real POST to /v1/chat/completions. A missing model is filled from
+        LLM_MODEL_ID. An empty URL is not called.
       operationId: postCoreLlmChat
       servers:
         - url: http://localhost:8093
@@ -2329,7 +2338,7 @@ components:
           description: |
             executor=stub and engine=null means status only (video, stream, or OCR
             with no document). executor=ocr is text, pypdf, or rapidocr. pixel_ocr is
-            true when PNG or JPEG pixels were read. executor=rag is this project's
+            true when PNG, JPEG, or a scanned PDF page was read. executor=rag is this project's
             stored index. executor=registry is the train handoff.
         error:
           type: string
@@ -2382,7 +2391,7 @@ components:
           description: Always false. PNG/JPEG OCR is in-process RapidOCR, not Triton or a remote model.
         pixel_ocr:
           type: boolean
-          description: True when RapidOCR read PNG or JPEG pixels. False for text, PDF, and unread images.
+          description: True when RapidOCR read PNG, JPEG, or rasterized PDF pixels. False for text, a digital PDF text layer, and unread images.
         pages:
           type: array
           items:
@@ -2598,7 +2607,7 @@ components:
             type: object
     InferenceHealth:
       type: object
-      required: [triton, llm]
+      required: [triton, llm, settings, note]
       properties:
         triton:
           type: object
@@ -2619,6 +2628,13 @@ components:
               $ref: "#/components/schemas/TritonTargetHealth"
             face:
               $ref: "#/components/schemas/TritonTargetHealth"
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServingSetting"
+        note:
+          type: string
+          description: Health is a probe. Chat and infer stay off until that URL answers. Triton infer stays 503.
         llm:
           type: object
           required: [configured, available, engine]
@@ -2639,6 +2655,16 @@ components:
               type: boolean
             message:
               type: string
+    ServingSetting:
+      type: object
+      required: [name, configured]
+      properties:
+        name:
+          type: string
+          enum: [TRITON_URL, VLLM_URL, TGI_URL, LLM_MODEL_ID]
+        configured:
+          type: boolean
+          description: True when that environment variable is non-empty. The value is not returned.
     TritonTargetHealth:
       type: object
       required: [configured, available, reachable, live, serving, engine]

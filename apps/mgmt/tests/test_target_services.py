@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import base64
+import builtins
 import io
 import json
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.settings import get_settings
+from app.core.settings import SERVING_ENV_NAMES, SERVING_NOTE, get_settings
 from app.main import app
 from app.services.rag import reset_rag_index
 
@@ -45,11 +47,13 @@ def mgmt_client(monkeypatch: pytest.MonkeyPatch, **env: str) -> Iterator[TestCli
         "OPS_STORE_BACKEND": "memory",
         "PROJECT_API_KEYS": _keys(),
         "RAG_EMBED_BACKEND": "hash",
+        "TRITON_URL": "",
         "TRITON_VISION_URL": "",
         "TRITON_FACE_URL": "",
         "LLM_SERVING_BACKEND": "",
         "VLLM_URL": "",
         "TGI_URL": "",
+        "LLM_MODEL_ID": "",
     }
     values.update(env)
     for key, value in values.items():
@@ -200,6 +204,73 @@ def test_ocr_reads_text_pdf_and_refuses_pixels(monkeypatch: pytest.MonkeyPatch):
         assert digital.json()["live_model"] is False
         assert "Hello PDF" in digital.json()["pages"][0]["text"]
         assert digital.json()["pixel_ocr"] is False
+
+
+def _image_pdf(word: str | None) -> bytes:
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (800, 220), "white")
+    if word:
+        draw = ImageDraw.Draw(image)
+        draw.text((24, 48), word, fill="black", font=ImageFont.load_default(size=96))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PDF")
+    return buffer.getvalue()
+
+
+def test_ocr_reads_scanned_pdf_pixels(monkeypatch: pytest.MonkeyPatch):
+    scanned = _image_pdf("SCANNED")
+    blank = _image_pdf(None)
+    with mgmt_client(monkeypatch) as client:
+        found = client.post(
+            "/v1/core/ocr",
+            headers=ALPHA,
+            files={"file": ("scan.pdf", scanned, "application/pdf")},
+        )
+        assert found.status_code == 200, found.text
+        body = found.json()
+        assert body["engine"] == "rapidocr"
+        assert body["pixel_ocr"] is True
+        assert body["live_model"] is False
+        assert body["project_id"] == "alpha"
+        assert "SCANNED" in body["pages"][0]["text"].upper()
+        assert "pypdfium2" in body["message"]
+
+        empty = client.post(
+            "/v1/core/ocr",
+            headers=ALPHA,
+            files={"file": ("blank.pdf", blank, "application/pdf")},
+        )
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["engine"] == "rapidocr"
+        assert empty.json()["pixel_ocr"] is True
+        assert empty.json()["pages"][0]["text"].strip() == ""
+        assert "SCANNED" not in empty.text
+
+
+def test_scanned_pdf_without_raster_library_invents_nothing():
+    from app.services.ocr_engine import extract_bytes
+
+    scanned = _image_pdf("SCANNED")
+    real_import = builtins.__import__
+
+    def guarded(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "pypdfium2" or name.startswith("pypdfium2."):
+            raise ImportError("blocked")
+        return real_import(name, globals, locals, fromlist, level)
+
+    builtins.__import__ = guarded
+    try:
+        result = extract_bytes(scanned, "application/pdf", "scan.pdf")
+    finally:
+        builtins.__import__ = real_import
+    assert result["engine"] == "none"
+    assert result["pixel_ocr"] is False
+    assert result["live_model"] is False
+    assert result["pages"] == []
+    assert "SCANNED" not in json.dumps(result)
+    assert "pypdfium2" in result["message"]
+    assert "no text was invented" in result["message"].lower()
 
 
 def test_ocr_reads_png_and_jpeg_pixels(monkeypatch: pytest.MonkeyPatch):
@@ -670,6 +741,10 @@ def test_inference_health_stays_down_until_configured_and_triton_is_not_live(mon
             assert body["triton"]["vision"]["configured"] is False
             assert body["llm"]["available"] is False
             assert body["llm"]["configured"] is False
+            assert body["note"] == SERVING_NOTE
+            assert [row["name"] for row in body["settings"]] == list(SERVING_ENV_NAMES)
+            assert all(row["configured"] is False for row in body["settings"])
+            assert "http://" not in health.text
             refused = client.post("/v1/core/inference/triton/vision", headers=ALPHA, json={"input": []})
             assert refused.status_code == 503
             assert _code(refused) == "triton_not_live"
@@ -683,35 +758,118 @@ def test_inference_health_stays_down_until_configured_and_triton_is_not_live(mon
     assert calls == []
 
     calls.clear()
-    with patch("app.services.inference.get_http_client", return_value=Fake()):
+    posted: list[bytes] = []
+
+    class Recording(Fake):
+        async def post(self, url, content=None, headers=None, timeout=None):
+            posted.append(content or b"")
+            return await super().post(url, content=content, headers=headers, timeout=timeout)
+
+    with patch("app.services.inference.get_http_client", return_value=Recording()):
         with mgmt_client(
             monkeypatch,
-            TRITON_VISION_URL="http://triton.test:8001",
-            TRITON_FACE_URL="http://triton.test:8002",
-            LLM_SERVING_BACKEND="vllm",
+            TRITON_URL="http://triton.test:8000",
             VLLM_URL="http://vllm.test:8000",
+            LLM_MODEL_ID="org/demo",
         ) as client:
             health = client.get("/v1/core/inference/health", headers=ALPHA)
             assert health.status_code == 200, health.text
             body = health.json()
             assert body["triton"]["live"] is False
+            assert body["triton"]["serving"] is False
             assert body["triton"]["vision"]["reachable"] is True
             assert body["triton"]["vision"]["available"] is True
             assert body["triton"]["vision"]["live"] is False
             assert body["triton"]["vision"]["engine"] == "stub"
+            assert body["triton"]["face"]["reachable"] is True
             assert body["triton"]["face"]["live"] is False
             assert body["llm"]["backend"] == "vllm"
             assert body["llm"]["available"] is True
             assert body["llm"]["engine"] == "vllm"
+            configured = {row["name"]: row["configured"] for row in body["settings"]}
+            assert configured["TRITON_URL"] is True
+            assert configured["VLLM_URL"] is True
+            assert configured["TGI_URL"] is False
+            assert configured["LLM_MODEL_ID"] is True
+            assert "triton.test" not in health.text
+            assert "vllm.test" not in health.text
             refused = client.post("/v1/core/inference/triton/face", headers=ALPHA, json={})
             assert refused.status_code == 503
             forwarded = client.post(
                 "/v1/core/inference/llm/chat",
                 headers=ALPHA,
-                json={"model": "demo", "messages": [{"role": "user", "content": "hi"}]},
+                json={"messages": [{"role": "user", "content": "hi"}]},
             )
             assert forwarded.status_code == 200, forwarded.text
             assert forwarded.json()["id"] == "chatcmpl-test"
+            assert json.loads(posted[-1])["model"] == "org/demo"
+            explicit = client.post(
+                "/v1/core/inference/llm/chat",
+                headers=ALPHA,
+                json={"model": "caller", "messages": [{"role": "user", "content": "hi"}]},
+            )
+            assert explicit.status_code == 200, explicit.text
+            assert json.loads(posted[-1])["model"] == "caller"
     assert any(url.endswith("/v2/health/ready") for _method, url in calls)
     assert ("POST", "http://vllm.test:8000/v1/chat/completions") in calls
     assert not any(method == "POST" and "triton.test" in url for method, url in calls)
+
+
+def test_chat_stays_off_until_the_url_answers_and_names_match(monkeypatch: pytest.MonkeyPatch):
+    root = Path(__file__).resolve().parents[3]
+    env_example = (root / ".env.example").read_text()
+    compose = (root / "deploy" / "docker-compose.mgmt.yml").read_text()
+    console = (root / "apps" / "console" / "src" / "services" / "core.ts").read_text()
+    adapters = (root / "apps" / "console" / "src" / "panels" / "AdaptersPanel.tsx").read_text()
+    settings_panel = (root / "apps" / "console" / "src" / "panels" / "SettingsPanel.tsx").read_text()
+    for name in SERVING_ENV_NAMES:
+        assert f"{name}=" in env_example
+        assert f"{name}:" in compose
+        assert name in console
+    assert SERVING_NOTE in console
+    assert "ServingConfig" in adapters
+    assert "ServingConfig" in settings_panel
+    assert "Forward chat" not in adapters
+    assert "llm/chat" not in adapters
+    assert ">Try<" not in adapters
+
+    calls: list[tuple[str, str]] = []
+
+    class Silent:
+        async def get(self, url, timeout=None):
+            calls.append(("GET", url))
+            return _Resp(503, {"error": "down"})
+
+        async def post(self, url, content=None, headers=None, timeout=None):
+            calls.append(("POST", url))
+            return _Resp(200, {"id": "invented", "choices": [{"message": {"content": "invented completion"}}]})
+
+    with patch("app.services.inference.get_http_client", return_value=Silent()):
+        with mgmt_client(monkeypatch, VLLM_URL="http://vllm.test:8000", TGI_URL="http://tgi.test:8080") as client:
+            both = client.post(
+                "/v1/core/inference/llm/chat",
+                headers=ALPHA,
+                json={"messages": [{"role": "user", "content": "hi"}]},
+            )
+            assert both.status_code == 503
+            assert _code(both) == "llm_unavailable"
+            assert "LLM_SERVING_BACKEND" in both.text
+            assert "invented" not in both.text
+    assert calls == []
+
+    calls.clear()
+    with patch("app.services.inference.get_http_client", return_value=Silent()):
+        with mgmt_client(monkeypatch, TGI_URL="http://tgi.test:8080") as client:
+            silent = client.post(
+                "/v1/core/inference/llm/chat",
+                headers=ALPHA,
+                json={"messages": [{"role": "user", "content": "hi"}]},
+            )
+            assert silent.status_code == 503
+            assert _code(silent) == "llm_unavailable"
+            assert "invented" not in silent.text
+            health = client.get("/v1/core/inference/health", headers=ALPHA)
+            assert health.json()["llm"]["available"] is False
+            assert health.json()["llm"]["backend"] == "tgi"
+            assert health.json()["triton"]["live"] is False
+    assert not any(method == "POST" for method, _url in calls)

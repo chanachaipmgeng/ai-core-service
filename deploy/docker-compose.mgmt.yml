@@ -58,6 +58,14 @@ services:
       REGISTRY_S3_ACCESS_KEY: ${REGISTRY_S3_ACCESS_KEY:-}
       REGISTRY_S3_SECRET_KEY: ${REGISTRY_S3_SECRET_KEY:-}
       REGISTRY_S3_REGION: ${REGISTRY_S3_REGION:-us-east-1}
+      # GPU cutover. Same names as .env.example, Settings, and the Ops Console.
+      # Health is a probe. Chat and infer stay off until that URL answers.
+      # Triton live stays false. This file does not start Triton, vLLM, or TGI.
+      TRITON_URL: ${TRITON_URL:-}
+      VLLM_URL: ${VLLM_URL:-}
+      TGI_URL: ${TGI_URL:-}
+      LLM_MODEL_ID: ${LLM_MODEL_ID:-}
+      LLM_SERVING_BACKEND: ${LLM_SERVING_BACKEND:-}
       HOST: 0.0.0.0
       PORT: 8093
     volumes:

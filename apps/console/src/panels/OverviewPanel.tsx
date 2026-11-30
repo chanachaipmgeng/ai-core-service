@@ -45,11 +45,11 @@ const LIVE_LABS = [
 
 const BFF_SURFACES = [
   { to: "/jobs", title: "Jobs", blurb: "Enqueue train, video, OCR, RAG, or stream and poll job_id" },
-  { to: "/ocr", title: "OCR", blurb: "Text, PDF text layer, and PNG/JPEG pixels. Batch returns job_id" },
+  { to: "/ocr", title: "OCR", blurb: "Text, PDF text layer, scanned PDF pages, and PNG/JPEG pixels" },
   { to: "/rag", title: "RAG", blurb: "Ingest and query this project's stored index" },
   { to: "/streams", title: "Streams", blurb: "Register a source. Ingest stays off" },
   { to: "/guardrails", title: "Guardrails", blurb: "Rule check and pre-promote eval" },
-  { to: "/adapters", title: "Adapters", blurb: "Triton health stays stub. vLLM/TGI chat forwards when configured" },
+  { to: "/adapters", title: "Adapters", blurb: "TRITON_URL, VLLM_URL, TGI_URL, LLM_MODEL_ID. Probe only, no try button" },
 ] as const;
 
 export function OverviewPanel() {

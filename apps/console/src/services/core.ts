@@ -13,14 +13,20 @@ export const JOB_WATCH_STORAGE_KEY = "ai-core-console-job-watch-v1";
 /** Triton infer stays off this console. The route itself answers 503. */
 export const TRITON_INFER_OFFERED = false;
 
+/** Same names as .env.example, deploy compose, and the BFF settings. */
+export const SERVING_ENV_NAMES = ["TRITON_URL", "VLLM_URL", "TGI_URL", "LLM_MODEL_ID"] as const;
+export type ServingEnvName = (typeof SERVING_ENV_NAMES)[number];
+
+export const SERVING_NOTE =
+  "Health is a probe. Chat and infer stay off until that URL answers. A Triton probe does not set live, and Triton infer stays 503.";
+
 export const SURFACE_NOTES = {
   jobs: "The BFF has no job list. This screen shows ids you submit or look up, for this key's project.",
-  ocr: "UTF-8 text and a digital PDF text layer are read here. PNG and JPEG pixels are read with RapidOCR and pixel_ocr=true. Other images stay empty, and no text is invented. live_model stays false.",
+  ocr: "UTF-8 text and a digital PDF text layer are read here. A PDF with no text layer is rasterized on CPU and read with RapidOCR. PNG and JPEG pixels are read with RapidOCR and pixel_ocr=true. Other images stay empty, and no text is invented. live_model stays false.",
   rag: "Chunks and vectors are stored for this project_id using the ops-store backend (memory, fs, or postgres). Query reads that index. The default embedder is the local token hash. This is not GraphRAG.",
   stream: "A source is stored with ingest=false and live=false. The status job records the registration. The process leaves the URL closed.",
   guardrails: "PII and prompt-injection checks use the rule engine. model_invoked is false. A failed eval with block promote stops activate and deploy for that project and model version.",
-  adapters:
-    "Triton health may be probed when a URL is set. live and serving stay false. Chat forwards to vLLM or TGI only when that endpoint is configured.",
+  adapters: SERVING_NOTE,
 } as const;
 
 export const JOB_TYPE_NOTES: Record<CoreJobType, string> = {
@@ -146,6 +152,11 @@ export type TritonTargetHealth = {
   message?: string;
 };
 
+export type ServingSetting = {
+  name: string;
+  configured: boolean;
+};
+
 export type InferenceHealth = {
   triton: {
     live: boolean;
@@ -164,6 +175,8 @@ export type InferenceHealth = {
     live_model?: boolean;
     message?: string;
   };
+  settings?: ServingSetting[];
+  note?: string;
 };
 
 export function normalizeJobType(raw: string): CoreJobType {
@@ -320,4 +333,12 @@ export function adapterFacts(health: InferenceHealth | null) {
     llmAvailable: health?.llm.available === true,
     llmConfigured: health?.llm.configured === true,
   };
+}
+
+export function servingConfigRows(health: InferenceHealth | null): { name: ServingEnvName; configured: boolean | null }[] {
+  if (!health) {
+    return SERVING_ENV_NAMES.map((name) => ({ name, configured: null }));
+  }
+  const reported = new Map((health.settings ?? []).map((row) => [row.name, row.configured === true]));
+  return SERVING_ENV_NAMES.map((name) => ({ name, configured: reported.get(name) === true }));
 }

@@ -93,7 +93,24 @@ worker POSTs GPU metrics).
 Optional IVAP train dual-path (no product PR required for core): keep Postgres as
 job/catalog SoT; when ready, point jobs at mgmt/registry
 `POST /v1/core/registry/v1/train/jobs` (or `AI_CORE_REGISTRY_URL`) with a staged URI.
-Triton clients in core remain stubs — use IVAP local Triton until a later cutover.
+Triton clients in core remain stubs — detect stays on the in-process engines. On the GPU host, fill the mgmt BFF settings below. This compose file does not start Triton, vLLM, or TGI.
+
+### Serving URLs (mgmt BFF)
+
+Same names in `.env.example`, `deploy/docker-compose.mgmt.yml`, BFF settings, and the Ops Console Adapters and Settings screens. Health is a probe. Chat and infer stay off until that URL answers. A Triton probe does not set `live`, and Triton infer stays 503.
+
+```bash
+TRITON_URL=http://<triton-host>:8000
+VLLM_URL=http://<vllm-host>:8000
+TGI_URL=
+LLM_MODEL_ID=<model id on that server>
+# When both VLLM_URL and TGI_URL are set:
+# LLM_SERVING_BACKEND=vllm
+```
+
+Leave a URL empty if that server is not up. An empty URL is not called. The console shows configured versus not and does not send a chat or infer request.
+
+**Still needs the card:** the Triton, vLLM, or TGI process itself; face InsightFace CUDA; vision Ultralytics CUDA; registry train CUDA. This repository does not route vision or face detect through Triton.
 
 Do **not** move CCTV / attendance / PPE ROI / galleries / GraphRAG into ai-core.
 

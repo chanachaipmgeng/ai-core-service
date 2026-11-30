@@ -4,6 +4,7 @@ import { LabHistory } from "../components/LabHistory";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
 import { rememberLab } from "../services/history";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 /** 1×1 PNG so image smoke does not need a camera. */
@@ -121,6 +122,7 @@ export function PlaygroundPanel() {
         Face quality and liveness stay on the <Link to="/face">Face lab</Link>. Voice converse stays on{" "}
         <Link to="/gateway">Voice / LLM</Link>. This page stores the shared history.
       </p>
+      <PanelProjectField id="play-project" />
       <div className="grid cols-2">
         <div className="card">
           <h2>Prompt</h2>

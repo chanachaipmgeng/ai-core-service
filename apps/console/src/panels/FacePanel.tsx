@@ -7,6 +7,7 @@ import { ApiError, apiFetch } from "../services/api";
 import { rememberLab } from "../services/history";
 import { LAB_GALLERY_KEY, LAB_GALLERY_NOTE } from "../services/media";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 type FaceBBox = { x: number; y: number; width: number; height: number; score: number };
@@ -241,6 +242,7 @@ export function FacePanel() {
         title="Face lab"
         subtitle="Quality and liveness checks against the face engine. Scan/compare uses a browser-local lab gallery. That list is not uploaded and is not the product source of truth."
       />
+      <PanelProjectField id="face-project" />
 
       <div className="card" style={{ marginBottom: "1rem" }}>
         <h2>Quality &amp; liveness</h2>

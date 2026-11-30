@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { EpochChart } from "../components/EpochChart";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 type TrainPoint = { epoch: number; loss?: number | null; accuracy?: number | null };
@@ -165,6 +166,7 @@ export function TrainPanel() {
           </Link>
         }
       />
+      <PanelProjectField id="train-project" />
 
       <div className="grid cols-2">
         <div className="card">

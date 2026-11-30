@@ -17,6 +17,7 @@ import {
 } from "../services/core";
 import { explain, mgmtJson } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 function remember(id: string) {
@@ -122,6 +123,7 @@ export function StreamsPanel() {
         }
       />
       <p className="hint">{SURFACE_NOTES.stream}</p>
+      <PanelProjectField id="stream-project" />
       {err ? <p className="error">{err}</p> : null}
       <div className="card">
         <h2>Register</h2>

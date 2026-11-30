@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { explain, mgmtJson, type AuditRow } from "../services/ops";
+import { usePanelProject } from "../shell/ActiveProject";
 import { useSettings } from "../state/SettingsContext";
 
 export function AuditPanel() {
   const { settings } = useSettings();
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = usePanelProject();
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [open, setOpen] = useState("");
   const [err, setErr] = useState("");

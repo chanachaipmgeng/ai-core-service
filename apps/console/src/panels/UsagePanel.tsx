@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { explain, mgmtJson, type GpuSnapshot, type UsageRow } from "../services/ops";
+import { usePanelProject } from "../shell/ActiveProject";
 import { useSettings } from "../state/SettingsContext";
 
 export function UsagePanel() {
   const { settings } = useSettings();
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = usePanelProject();
   const [rows, setRows] = useState<UsageRow[]>([]);
   const [gpu, setGpu] = useState<GpuSnapshot | null>(null);
   const [err, setErr] = useState("");

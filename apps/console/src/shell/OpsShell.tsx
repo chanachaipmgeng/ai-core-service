@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { explain, mgmtJson, type ProjectRow } from "../services/ops";
 import { useSettings } from "../state/SettingsContext";
+import { ActiveProjectProvider } from "./ActiveProject";
 import {
   directoryView,
   projectLabel,
@@ -9,6 +10,7 @@ import {
   type DirectoryView,
 } from "./directory";
 import { SHELL_NAV, TRITON_SHELL_STATUS, shellPath } from "./nav";
+import { SHELL_PROJECT_HINT } from "./panelProject";
 
 const PREFERRED_PROJECT_KEY = "ai-core-console-active-project";
 
@@ -77,6 +79,7 @@ export function OpsShell() {
   }, [menuOpen]);
 
   const view = directoryView(phase, projects, message, preferredId);
+  const activeProjectId = view.status === "ready" ? view.selectedId : "";
   const mode = settings.useMgmt ? "mgmt BFF" : settings.useProxy ? "vite proxy" : "direct";
   const key = settings.apiKey ? `${settings.apiKey.slice(0, 6)}…` : "unset";
 
@@ -86,6 +89,7 @@ export function OpsShell() {
   }
 
   return (
+    <ActiveProjectProvider projectId={activeProjectId}>
     <div className="shell-root flex min-h-screen font-sans text-ink antialiased">
       <a
         href="#console-main"
@@ -154,6 +158,7 @@ export function OpsShell() {
         </main>
       </div>
     </div>
+    </ActiveProjectProvider>
   );
 }
 
@@ -277,7 +282,7 @@ function ProjectSwitcher({
           ))}
         </select>
       </label>
-      <p className="mt-1 text-[11px] leading-4 text-muted">Remembered in this tab. Screens keep their own project field.</p>
+      <p className="mt-1 text-[11px] leading-4 text-muted">{SHELL_PROJECT_HINT}</p>
     </div>
   );
 }

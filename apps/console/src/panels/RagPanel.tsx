@@ -18,6 +18,7 @@ import {
 } from "../services/core";
 import { explain, mgmtJson } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 function remember(id: string) {
@@ -174,6 +175,7 @@ export function RagPanel() {
         }
       />
       <p className="hint">{SURFACE_NOTES.rag}</p>
+      <PanelProjectField id="rag-project" />
       {err ? <p className="error">{err}</p> : null}
       <div className="grid cols-2">
         <div className="card">

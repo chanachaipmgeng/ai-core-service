@@ -16,6 +16,7 @@ import {
 } from "../services/core";
 import { explain, mgmtJson } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 function loadIds(): string[] {
@@ -148,6 +149,7 @@ export function JobsPanel() {
         }
       />
       <p className="hint">{SURFACE_NOTES.jobs}</p>
+      <PanelProjectField id="jobs-project" />
       {err ? <p className="error">{err}</p> : null}
       <div className="grid cols-2">
         <div className="card">

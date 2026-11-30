@@ -10,6 +10,7 @@ import {
 } from "../services/core";
 import { explain, mgmtJson } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 export function GuardrailsPanel() {
@@ -115,6 +116,7 @@ export function GuardrailsPanel() {
         subtitle="Rule checks for PII and prompt injection, and the pre-promote eval stored for this project."
       />
       <p className="hint">{SURFACE_NOTES.guardrails}</p>
+      <PanelProjectField id="guard-project" />
       {err ? <p className="error">{err}</p> : null}
       <div className="grid cols-2">
         <div className="card">

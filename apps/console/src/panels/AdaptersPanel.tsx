@@ -5,6 +5,7 @@ import { ServingConfig } from "../components/ServingConfig";
 import { SURFACE_NOTES, TRITON_INFER_OFFERED, adapterFacts, type InferenceHealth } from "../services/core";
 import { explain, mgmtJson } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 export function AdaptersPanel() {
@@ -56,6 +57,7 @@ export function AdaptersPanel() {
         }
       />
       <p className="hint">{SURFACE_NOTES.adapters}</p>
+      <PanelProjectField id="adapters-project" />
       {err ? <p className="error">{err}</p> : null}
       <ServingConfig health={health} />
       <div className="grid cols-2">

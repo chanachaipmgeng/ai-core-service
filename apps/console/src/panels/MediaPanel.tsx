@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import {
   MEDIA_BOUNDARY,
@@ -7,6 +7,8 @@ import {
   type MediaList,
 } from "../services/media";
 import { explain, mgmtBlob, mgmtJson, type ProjectRow } from "../services/ops";
+import { useActiveProjectId, usePanelProject } from "../shell/ActiveProject";
+import { fillPanelProject } from "../shell/panelProject";
 import { useSettings } from "../state/SettingsContext";
 
 const KINDS: { id: MediaKind; title: string; hint: string }[] = [
@@ -24,8 +26,11 @@ const KINDS: { id: MediaKind; title: string; hint: string }[] = [
 
 export function MediaPanel() {
   const { settings } = useSettings();
+  const shellProjectId = useActiveProjectId();
+  const shellRef = useRef(shellProjectId);
+  shellRef.current = shellProjectId;
   const [projects, setProjects] = useState<ProjectRow[]>([]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = usePanelProject();
   const [lists, setLists] = useState<Record<MediaKind, MediaImage[]>>({ dataset: [], gallery: [] });
   const [note, setNote] = useState(MEDIA_BOUNDARY);
   const [backend, setBackend] = useState("");
@@ -40,7 +45,9 @@ export function MediaPanel() {
     const items = directory.items || [];
     setProjects(items);
     setProjectId((prev) => {
-      if (prev && items.some((row) => row.projectId === prev && row.source === "store")) return prev;
+      if (prev) return prev;
+      const filled = fillPanelProject(shellRef.current, "");
+      if (filled) return filled;
       return items.find((row) => row.source === "store")?.projectId || "";
     });
   }, [settings]);
@@ -165,6 +172,9 @@ export function MediaPanel() {
                   {row.name && row.name !== row.projectId ? ` — ${row.name}` : ""}
                 </option>
               ))}
+            {projectId && !projects.some((row) => row.projectId === projectId && row.source === "store") ? (
+              <option value={projectId}>{projectId}</option>
+            ) : null}
           </select>
         </div>
         <p className="hint">{note}</p>

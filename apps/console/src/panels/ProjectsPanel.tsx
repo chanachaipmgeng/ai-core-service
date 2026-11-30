@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import {
   explain,
@@ -8,6 +8,8 @@ import {
   type ProjectRow,
   type ServiceScope,
 } from "../services/ops";
+import { useActiveProjectId } from "../shell/ActiveProject";
+import { fillPanelProject } from "../shell/panelProject";
 import { useSettings } from "../state/SettingsContext";
 
 const EMPTY_SCOPES = (): Record<ServiceScope, boolean> =>
@@ -21,6 +23,10 @@ const EMPTY_SCOPES = (): Record<ServiceScope, boolean> =>
 
 export function ProjectsPanel() {
   const { settings } = useSettings();
+  const shellProjectId = useActiveProjectId();
+  const shellRef = useRef(shellProjectId);
+  shellRef.current = shellProjectId;
+  const projectsRef = useRef<ProjectRow[]>([]);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [note, setNote] = useState("");
   const [selected, setSelected] = useState("");
@@ -54,17 +60,31 @@ export function ProjectsPanel() {
   const load = useCallback(async () => {
     setErr("");
     const body = await mgmtJson<{ items: ProjectRow[]; note?: string }>(settings, "/v1/mgmt/projects");
-    setProjects(body.items || []);
+    const items = body.items || [];
+    setProjects(items);
+    projectsRef.current = items;
     setNote(body.note || "");
     setSelected((prev) => {
-      if (prev && body.items?.some((row) => row.projectId === prev)) return prev;
-      return body.items?.[0]?.projectId || "";
+      if (prev && items.some((row) => row.projectId === prev)) return prev;
+      const filled = fillPanelProject(shellRef.current, "");
+      if (filled && items.some((row) => row.projectId === filled)) return filled;
+      return items[0]?.projectId || "";
     });
   }, [settings]);
 
   useEffect(() => {
     void load().catch((error) => setErr(explain(error)));
   }, [load]);
+
+  useEffect(() => {
+    const next = fillPanelProject(shellProjectId, "");
+    if (!next) return;
+    setSelected((prev) => {
+      const list = projectsRef.current;
+      if (list.length > 0 && !list.some((row) => row.projectId === next)) return prev;
+      return next;
+    });
+  }, [shellProjectId]);
 
   useEffect(() => {
     void loadKeys(selected).catch((error) => setErr(explain(error)));

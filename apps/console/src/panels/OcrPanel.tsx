@@ -16,6 +16,7 @@ import {
 } from "../services/core";
 import { explain, mgmtJson } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
+import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
 
 function remember(id: string) {
@@ -135,6 +136,7 @@ export function OcrPanel() {
         subtitle="POST /v1/core/ocr reads one document on this request. POST /v1/core/ocr/batch returns job_id."
       />
       <p className="hint">{SURFACE_NOTES.ocr}</p>
+      <PanelProjectField id="ocr-project" />
       {err ? <p className="error">{err}</p> : null}
       <div className="grid cols-2">
         <div className="card">

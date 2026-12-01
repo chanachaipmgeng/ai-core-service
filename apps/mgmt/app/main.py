@@ -7,7 +7,8 @@ import contextlib
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import guardrails, health, inference, jobs, media, mgmt, ocr, ops, proxy, rag, stream
@@ -24,6 +25,12 @@ from app.core.guard import (
 )
 from app.core.http_client import close_http_client
 from app.core.keys import KeyDirectory
+from app.core.observability import (
+    METRICS_CONTENT_TYPE,
+    RequestContextMiddleware,
+    configure_logging,
+    metrics_response,
+)
 from app.core.security import cors_options, enforce_production, is_production, production_problems
 from app.core.settings import Settings, get_settings
 from app.jobs.executor import build_executor
@@ -70,6 +77,7 @@ def mgmt_production_problems(settings: Settings, keys: KeyDirectory) -> list[str
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    configure_logging("mgmt", settings.log_format, settings.log_level)
     settings.token_cost_table()  # a bad TOKEN_COST_RULES fails startup, not the first request
     keys = KeyDirectory.from_settings(settings)
     enforce_production(mgmt_production_problems(settings, keys), "mgmt")
@@ -218,6 +226,15 @@ app.add_middleware(
     CORSMiddleware,
     **cors_options(get_settings().cors_allow_origins),
 )
+# Added last, so it is outermost: request id and metrics cover CORS, guards, and errors.
+app.add_middleware(RequestContextMiddleware, service="mgmt")
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> PlainTextResponse:
+    if not get_settings().metrics_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return PlainTextResponse(metrics_response("mgmt"), media_type=METRICS_CONTENT_TYPE)
 
 def _audit(request: Request, store: OpsStoreSurface, response, started: float, *, tokens: int) -> None:
     project_id = getattr(request.state, "project_id", None)

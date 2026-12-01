@@ -9,6 +9,8 @@ services:
       CORE_API_KEYS: ${UPSTREAM_API_KEYS:-${CORE_API_KEYS:-dev-key-change-me}}
       APP_ENV: ${APP_ENV:-development}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}

@@ -47,3 +47,12 @@ def test_production_starts_with_strong_key(monkeypatch: pytest.MonkeyPatch) -> N
 def test_wrong_key_prefix_is_rejected(client, auth_headers) -> None:
     assert client.post("/v1/embeddings", headers={"X-API-Key": "test-ke"}, json={"texts": ["a"]}).status_code == 401
     assert client.post("/v1/embeddings", headers=auth_headers, json={"texts": ["a"]}).status_code == 200
+
+
+def test_request_id_and_metrics(client, auth_headers) -> None:
+    response = client.post(
+        "/v1/embeddings", headers={**auth_headers, "X-Request-Id": "gw-1"}, json={"texts": ["a"]}
+    )
+    assert response.headers["X-Request-Id"] == "gw-1"
+    text = client.get("/metrics").text
+    assert 'ai_core_http_requests_total{service="gateway",method="POST",route="/v1/embeddings",status="200"}' in text

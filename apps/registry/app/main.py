@@ -4,10 +4,17 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import datasets, health, history, models, train
+from app.core.observability import (
+    METRICS_CONTENT_TYPE,
+    RequestContextMiddleware,
+    configure_logging,
+    metrics_response,
+)
 from app.core.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.registry.datasets import reset_dataset_stager
@@ -30,6 +37,7 @@ def check_production(settings) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    configure_logging("registry", get_settings().log_format, get_settings().log_level)
     check_production(get_settings())
     reset_store_cache()
     reset_train_store()
@@ -56,6 +64,15 @@ app.add_middleware(
     CORSMiddleware,
     **cors_options(get_settings().cors_allow_origins),
 )
+# Added last, so it is outermost: request id and metrics cover CORS, guards, and errors.
+app.add_middleware(RequestContextMiddleware, service="registry")
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> PlainTextResponse:
+    if not get_settings().metrics_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return PlainTextResponse(metrics_response("registry"), media_type=METRICS_CONTENT_TYPE)
 
 app.include_router(health.router)
 app.include_router(models.router)

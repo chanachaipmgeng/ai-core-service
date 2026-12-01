@@ -3,11 +3,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "== security module copies =="
+echo "== shared module copies =="
 # Every package is named `app`, so each process keeps its own copy. They must not drift.
 for app_dir in face vision registry mgmt; do
-  cmp -s apps/gateway/app/core/security.py "apps/${app_dir}/app/core/security.py" \
-    || { echo "apps/${app_dir}/app/core/security.py differs from apps/gateway/app/core/security.py"; exit 1; }
+  for shared in security.py observability.py; do
+    cmp -s "apps/gateway/app/core/${shared}" "apps/${app_dir}/app/core/${shared}" \
+      || { echo "apps/${app_dir}/app/core/${shared} differs from apps/gateway/app/core/${shared}"; exit 1; }
+  done
 done
 
 echo "== gateway tests =="

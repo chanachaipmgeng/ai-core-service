@@ -49,6 +49,9 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   file copied into every app; `scripts/test_all.sh` fails if the copies differ. The BFF owns token cost
   (`TOKEN_COST_RULES`; a caller can raise it, never lower it), caps bodies (`CORE_MAX_BODY_BYTES`), and
   refuses private webhook targets
+- Observability (`docs/ops/observability.md`): `app/core/observability.py` is one file copied into every
+  app (same drift check). It is the outermost middleware: `X-Request-Id` in and out, one access log line
+  (`LOG_FORMAT=json` for collectors), and `GET /metrics` labelled by route template, never the raw path
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
 - Do **not** delete product-local engines in consumer repos from this repo
 

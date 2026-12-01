@@ -18,7 +18,11 @@ async def require_api_key(
     settings: Settings = Depends(get_settings),
 ) -> str:
     """Validate X-API-Key; stash request/tenant ids on request.state."""
-    request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    request_id = (
+        getattr(request.state, "request_id", None)
+        or request.headers.get("x-request-id")
+        or str(uuid.uuid4())
+    )
     request.state.request_id = request_id
     request.state.tenant_id = (x_tenant_id or "").strip() or None
 

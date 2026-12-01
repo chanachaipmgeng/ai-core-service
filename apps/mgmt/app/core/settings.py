@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     app_env: str = "development"
     # Comma-separated browser origins. "*" (default) never sends credentials.
     cors_allow_origins: str = "*"
+    # text (default, terminal) | json (one object per line, for a log collector).
+    log_format: str = "text"
+    log_level: str = "INFO"
+    # GET /metrics in Prometheus text format. Keep it off the public ingress.
+    metrics_enabled: bool = True
     host: str = "0.0.0.0"
     port: int = 8093
 
@@ -77,6 +82,8 @@ class Settings(BaseSettings):
     ops_store_backend: str = "memory"
     ops_store_dir: str = "./data/ops"
     ops_database_url: str = ""
+    # true: apply pending app/ops/migrations at startup. false: refuse to start while any are pending.
+    ops_auto_migrate: bool = True
     # hash (default, pytest) or gateway (HTTP call to the existing embeddings route).
     rag_embed_backend: str = "hash"
     rag_chunk_size: int = 480

@@ -1,11 +1,11 @@
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-httpx==0.28.1
-psycopg[binary]==3.2.9
-pydantic==2.10.4
-pydantic-settings==2.7.0
-pytest==8.3.4
-pytest-asyncio==0.25.0
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+httpx==0.29.0
+psycopg[binary]==3.3.9
+pydantic==2.13.5
+pydantic-settings==2.16.3
+pytest==9.1.1
+pytest-asyncio==1.5.0
 python-multipart==0.0.34
 pypdf==6.21.4
 # CPU page rasterizer for scanned PDFs. The wheel bundles PDFium. No GPU, no poppler.

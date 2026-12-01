@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.auth import error_body, require_api_key
 from app.schemas.api import EmbeddingsRequest, EmbeddingsResponse

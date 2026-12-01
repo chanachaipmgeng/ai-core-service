@@ -33,5 +33,12 @@ testpaths = ["apps/gateway/tests"]
 pythonpath = ["apps/gateway"]
 
 [tool.ruff]
-line-length = 110
+# CI runs `ruff check .` with this config (.github/workflows/ci.yml).
+line-length = 120
 target-version = "py311"
+extend-exclude = ["apps/console"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+# B008: FastAPI's Depends()/File() in argument defaults is the framework's own pattern.
+ignore = ["B008"]

@@ -38,6 +38,8 @@ services:
       PROXY_API_KEY: ${PROXY_API_KEY:-}
       APP_ENV: ${APP_ENV:-development}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DEFAULT_TOKEN_COST: ${DEFAULT_TOKEN_COST:-1}
       TOKEN_COST_RULES: ${TOKEN_COST_RULES:-}
       CORE_MAX_BODY_BYTES: ${CORE_MAX_BODY_BYTES:-16777216}
@@ -57,6 +59,7 @@ services:
       # If you change OPS_POSTGRES_*, set OPS_DATABASE_URL to the same user, password, and database.
       OPS_DATABASE_URL: ${OPS_DATABASE_URL:-postgresql://ai_core:ai_core@postgres:5432/ai_core}
       OPS_STORE_DIR: ${OPS_STORE_DIR:-/tmp/ai-core-ops}
+      OPS_AUTO_MIGRATE: ${OPS_AUTO_MIGRATE:-true}
       GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:8088}
       FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
       VISION_URL: ${VISION_URL:-http://host.docker.internal:8090}

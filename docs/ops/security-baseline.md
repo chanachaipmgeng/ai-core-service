@@ -148,6 +148,24 @@ Keys, Usage, Audit, Datasets and status pages (`/v1/mgmt/*`) need a `CORE_API_KE
 script injected into the console origin could read the key while the tab is open, so keep the
 console on a private network.
 
+## Containers run as non-root
+
+Every image runs as a non-root user: the Python images as UID/GID `10001` (the same as the GPU
+images, so a shared `/models` or `/data/registry` volume keeps one owner), the console as nginx's
+UID `101` (`nginx-unprivileged`, still on port 8092). Application code is root-owned and read-only
+to the process. Only `/app/data`, `/data/registry`, and `/models` are writable. Each image has a
+`HEALTHCHECK` on `/health` (the console on `/`).
+
+Upgrading a host whose volumes were created by the old root containers: give them to UID 10001 once.
+
+```bash
+for v in deploy_registry_data deploy_vision_models; do
+  docker run --rm -v "$v":/v alpine chown -R 10001:10001 /v
+done
+```
+
+(Volume names carry the compose project prefix; `docker volume ls` shows them.)
+
 ## Not covered yet
 
 - Webhook DNS rebinding (see Webhooks): needs an egress proxy.

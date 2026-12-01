@@ -112,7 +112,9 @@ class AiCoreClient:
             .json()
         )
 
-    def face_detect(self, image: bytes, *, filename: str = "frame.jpg", content_type: str = "image/jpeg") -> dict[str, Any]:
+    def face_detect(
+        self, image: bytes, *, filename: str = "frame.jpg", content_type: str = "image/jpeg"
+    ) -> dict[str, Any]:
         files = {"file": (filename, image, content_type)}
         return (
             self._client.post(f"{self.face_base_url}/v1/vision/face/detect", files=files)

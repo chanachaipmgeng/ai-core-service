@@ -16,6 +16,8 @@ services:
       CORE_API_KEYS: ${UPSTREAM_API_KEYS:-${CORE_API_KEYS:-dev-key-change-me}}
       APP_ENV: ${APP_ENV:-development}
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       FACE_ENGINE: ${FACE_ENGINE:-mock}
       FACE_DEVICE: ${FACE_DEVICE:-cpu}
       FACE_MODEL_NAME: ${FACE_MODEL_NAME:-buffalo_l}

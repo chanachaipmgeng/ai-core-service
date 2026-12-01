@@ -13,16 +13,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1 import guardrails, health, inference, jobs, media, mgmt, ocr, ops, proxy, rag, stream
 from app.core.controls import build_controls
 from app.core.guard import (
+    BodyTooLargeError,
     TokenCostError,
     error_response,
     is_upstream_call,
     presented_key,
+    read_body_limited,
     request_id_for,
     resolve_token_cost,
 )
 from app.core.http_client import close_http_client
 from app.core.keys import KeyDirectory
-from app.core.settings import get_settings
+from app.core.security import cors_options, enforce_production, is_production, production_problems
+from app.core.settings import Settings, get_settings
 from app.jobs.executor import build_executor
 from app.jobs.queue import build_queue
 from app.jobs.worker import run_worker
@@ -36,10 +39,40 @@ from app.services.rag_store import bind_rag_store, build_rag_store, reset_rag_st
 _MEMORY_BACKENDS = {"memory", "inmemory", "in-memory", "in-process", "inprocess", "local"}
 
 
+DEFAULT_DB_PASSWORDS = ("ai_core", "postgres", "password", "changeme")
+
+
+def mgmt_production_problems(settings: Settings, keys: KeyDirectory) -> list[str]:
+    """Base checks plus the BFF's own: upstream key, database password, webhook egress."""
+    if not is_production(settings.app_env):
+        return []
+    problems = production_problems(
+        app_env=settings.app_env,
+        api_keys=settings.api_keys(),
+        cors_allow_origins=settings.cors_allow_origins,
+    )
+    proxy_key = settings.proxy_api_key.strip()
+    if not proxy_key:
+        problems.append(
+            "PROXY_API_KEY must be set so client keys are not also accepted by the upstream processes"
+        )
+    elif proxy_key in settings.api_keys() or keys.resolve(proxy_key) is not None:
+        problems.append("PROXY_API_KEY must differ from every CORE_API_KEYS and PROJECT_API_KEYS key")
+    backend = (settings.ops_store_backend or "").strip().lower()
+    url = settings.ops_database_url or ""
+    if backend == "postgres" and any(f":{pw}@" in url for pw in DEFAULT_DB_PASSWORDS):
+        problems.append("OPS_DATABASE_URL uses a default Postgres password")
+    if settings.job_webhook_allow_private:
+        problems.append("JOB_WEBHOOK_ALLOW_PRIVATE must be false in production")
+    return problems
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    settings.token_cost_table()  # a bad TOKEN_COST_RULES fails startup, not the first request
     keys = KeyDirectory.from_settings(settings)
+    enforce_production(mgmt_production_problems(settings, keys), "mgmt")
     store = build_ops_store(settings)
     queue = None
     worker: asyncio.Task[None] | None = None
@@ -116,11 +149,24 @@ async def core_guard(request: Request, call_next):
     request.state.project_id = project_id
     request.state.key_id = caller.key_id
     started = time.perf_counter()
-    raw_body = await request.body()
+    settings = get_settings()
+    try:
+        raw_body = await read_body_limited(request, settings.core_max_body_bytes)
+    except BodyTooLargeError:
+        response = error_response(
+            "payload_too_large",
+            f"Request body exceeds {settings.core_max_body_bytes} bytes",
+            413,
+            request_id,
+        )
+        _audit(request, ops_store, response, started, tokens=0)
+        return response
     request.state.audit_input = input_preview(request, raw_body)
 
     try:
-        token_cost = await resolve_token_cost(request, get_settings().default_token_cost)
+        token_cost = await resolve_token_cost(
+            request, settings.default_token_cost, settings.token_cost_table()
+        )
     except TokenCostError as exc:
         response = error_response("bad_request", str(exc), 400, request_id)
         _audit(request, ops_store, response, started, tokens=0)
@@ -170,10 +216,7 @@ async def core_guard(request: Request, call_next):
 # Added after the guard so preflight is answered before the API-key check.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    **cors_options(get_settings().cors_allow_origins),
 )
 
 def _audit(request: Request, store: OpsStoreSurface, response, started: float, *, tokens: int) -> None:

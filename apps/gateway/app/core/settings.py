@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     core_api_keys: str = "dev-key-change-me"
+    # development (default) | production. production refuses unsafe defaults at startup.
+    app_env: str = "development"
+    # Comma-separated browser origins. "*" (default) never sends credentials.
+    cors_allow_origins: str = "*"
     google_api_key: str = ""
     openai_api_key: str = ""
     elevenlabs_api_key: str = ""

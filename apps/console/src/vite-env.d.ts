@@ -15,7 +15,6 @@ declare module "node:url" {
 }
 
 interface ImportMetaEnv {
-  readonly VITE_API_KEY?: string;
   readonly VITE_USE_PROXY?: string;
   readonly VITE_USE_MGMT?: string;
   readonly VITE_MGMT_URL?: string;

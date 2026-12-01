@@ -44,7 +44,14 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   the product gallery source of truth. The Face lab list stays in the browser.
 - Triton in core remains stub-only (ADR-008). The BFF adapter may probe a configured URL and still reports `live: false` (ADR-014). Do not route vision or face detect through it
 - OCR, RAG, stream registration, and guardrails are BFF routes under `/v1/core/*` (ADR-014, ADR-015, ADR-016). They are not new processes. OCR reads text, a PDF text layer, scanned PDF pages (pypdfium2 + RapidOCR, CPU), and PNG/JPEG pixels. RAG is a per-project index on the ops-store backend, not GraphRAG. Stream does not ingest CCTV. GPU cutover settings are `TRITON_URL`, `VLLM_URL`, `TGI_URL`, and `LLM_MODEL_ID`. Triton `live` stays false. Chat stays 503 until the vLLM or TGI URL answers
-- Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
+- Security baseline (`docs/ops/security-baseline.md`): `APP_ENV=production` refuses dev keys, short keys,
+  `CORS_ALLOW_ORIGINS=*`, and (BFF) a missing or shared `PROXY_API_KEY`. `app/core/security.py` is one
+  file copied into every app; `scripts/test_all.sh` fails if the copies differ. The BFF owns token cost
+  (`TOKEN_COST_RULES`; a caller can raise it, never lower it), caps bodies (`CORE_MAX_BODY_BYTES`), and
+  refuses private webhook targets
+- Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls. Never feed a key to the
+  console build: operators paste one at runtime (sessionStorage), and `vite.config.ts` refuses
+  credential-like `VITE_*` vars (ADR-017)
 - Do **not** delete product-local engines in consumer repos from this repo
 
 ## Commands

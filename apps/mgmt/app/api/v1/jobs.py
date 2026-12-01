@@ -7,7 +7,6 @@ import hashlib
 import json
 import uuid
 from typing import Any
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -16,6 +15,7 @@ from app.core.errors import error_body
 from app.core.guard import request_id_for
 from app.core.settings import get_settings
 from app.jobs.models import ACTIVE_STATUSES, Job, normalize_job_type, utcnow
+from app.jobs.webhook import WebhookRejected, check_webhook_url
 from app.jobs.worker import settle
 
 router = APIRouter(prefix="/v1/core/jobs", tags=["jobs"])
@@ -233,20 +233,17 @@ def _normalize_or_400(raw: str, request: Request) -> str:
 
 
 def parse_webhook(value: object, request: Request) -> str | None:
+    """Submit-time webhook check. Delivery checks again after DNS (app.jobs.webhook)."""
     if value is None:
         return None
     text = str(value).strip()
     if not text:
         return None
-    parsed = urlparse(text)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc or len(text) > 500:
+    try:
+        check_webhook_url(text, get_settings())
+    except WebhookRejected as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=error_body(
-                "bad_request",
-                "webhook_url must be an http(s) URL",
-                400,
-                request_id_for(request),
-            ),
-        )
+            detail=error_body("bad_request", str(exc), 400, request_id_for(request)),
+        ) from exc
     return text

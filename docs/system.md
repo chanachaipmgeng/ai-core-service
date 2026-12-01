@@ -29,7 +29,7 @@ Each process has `/health` and `/ready`. CI stays on mock and stub (`FACE_ENGINE
 - `GET /v1/core/inference/health`, `POST /v1/core/inference/triton/{vision|face}` (always 503), `POST /v1/core/inference/llm/chat` (forwards only after vLLM or TGI answers)
 - Projects, keys, usage, audit, GPU report, and dataset/gallery images under `/v1/mgmt/*`
 
-Rate limit, token quota, and a per-project circuit breaker run on `/v1/core/*` (`CONTROLS_BACKEND=memory` or `redis`).
+Rate limit, token quota, and a per-project circuit breaker run on `/v1/core/*` (`CONTROLS_BACKEND=memory` or `redis`). The debit is the larger of the route's server cost (`TOKEN_COST_RULES`, else `DEFAULT_TOKEN_COST`) and the caller's `X-Token-Cost` or job `tokens`. Bodies over `CORE_MAX_BODY_BYTES` get 413. Webhooks to private or local addresses are refused. Production settings: [`docs/ops/security-baseline.md`](ops/security-baseline.md).
 
 ## Console
 

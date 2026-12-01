@@ -1,4 +1,4 @@
-# ADR-017 — Versioned migrations for the Postgres ops store
+# ADR-018 — Versioned migrations for the Postgres ops store
 
 ## Status
 

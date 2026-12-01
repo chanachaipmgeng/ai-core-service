@@ -1,6 +1,6 @@
 """Schema entry point for the Postgres ops store.
 
-Tables come from versioned SQL files in ``app/ops/migrations`` (ADR-017), applied by
+Tables come from versioned SQL files in ``app/ops/migrations`` (ADR-018), applied by
 ``app.ops.migrate``. There is no vector extension and no second directory of tables.
 ``rag_documents`` and ``rag_chunks`` hold one project's chunk embeddings as JSON.
 Cosine runs in the BFF. ``media_images`` stores dataset and gallery metadata

@@ -1,4 +1,4 @@
-"""Versioned ops-store migrations (ADR-017). Needs Postgres; skips like test_ops_postgres."""
+"""Versioned ops-store migrations (ADR-018). Needs Postgres; skips like test_ops_postgres."""
 
 from __future__ import annotations
 

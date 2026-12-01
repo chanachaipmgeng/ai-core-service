@@ -1,4 +1,4 @@
-"""Versioned migrations for the Postgres ops store (ADR-017).
+"""Versioned migrations for the Postgres ops store (ADR-018).
 
 Files live in ``app/ops/migrations`` as ``NNNN_name.sql`` and run in order, once each.
 ``schema_migrations`` records version, name, and a sha256 of the file. Rules:

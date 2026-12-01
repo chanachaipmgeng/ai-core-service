@@ -24,7 +24,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   or tenant RBAC here
 - YOLO / object detect belongs only in `apps/vision` — never in gateway or face images
 - Gateway, face, vision, and registry auth is service `X-API-Key` only. The BFF accepts that key or `Authorization: Bearer` and binds it to `project_id` (hashes only; an issued raw key is returned once). `X-Tenant-Id` is log-only, not RBAC
-- Ops store: `OPS_STORE_BACKEND=memory|fs|postgres` (projects, key hashes, usage_logs, audit logs, dataset/gallery image metadata; in-process jobs, `project_controls`, and `gpu_reports` when postgres). The RAG index uses that same swap: process memory, `OPS_STORE_DIR/rag.json`, or `rag_documents` / `rag_chunks` (JSON embeddings, no vector extension). Postgres schema changes are new numbered files in `apps/mgmt/app/ops/migrations` (ADR-017); never edit an applied one. memory is the pytest default. Compose runs Postgres for mgmt. Image bytes use `REGISTRY_BACKEND` `blobs/{sha256}`, not the ops document. On postgres, spent tokens are rebuilt from `usage_logs` at startup. memory and fs keep the rate window, spent tokens, and circuit breaker in the process. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
+- Ops store: `OPS_STORE_BACKEND=memory|fs|postgres` (projects, key hashes, usage_logs, audit logs, dataset/gallery image metadata; in-process jobs, `project_controls`, and `gpu_reports` when postgres). The RAG index uses that same swap: process memory, `OPS_STORE_DIR/rag.json`, or `rag_documents` / `rag_chunks` (JSON embeddings, no vector extension). Postgres schema changes are new numbered files in `apps/mgmt/app/ops/migrations` (ADR-018); never edit an applied one. memory is the pytest default. Compose runs Postgres for mgmt. Image bytes use `REGISTRY_BACKEND` `blobs/{sha256}`, not the ops document. On postgres, spent tokens are rebuilt from `usage_logs` at startup. memory and fs keep the rate window, spent tokens, and circuit breaker in the process. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`
 - Registry: `REGISTRY_BACKEND=mock|fs|s3`; train: `TRAIN_BACKEND=stub|ultralytics`
 - CI uses mock/stub — no CUDA, boto3, or ultralytics required for pytest
 - Face prod GPU: `deploy/Dockerfile.face.gpu` + `docker-compose.face.gpu.yml` (see `docs/ops/face-gpu.md`);
@@ -48,11 +48,14 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   `CORS_ALLOW_ORIGINS=*`, and (BFF) a missing or shared `PROXY_API_KEY`. `app/core/security.py` is one
   file copied into every app; `scripts/test_all.sh` fails if the copies differ. The BFF owns token cost
   (`TOKEN_COST_RULES`; a caller can raise it, never lower it), caps bodies (`CORE_MAX_BODY_BYTES`), and
-  refuses private webhook targets
+  refuses private webhook targets. Upstream ports publish on `UPSTREAM_BIND` (production: `127.0.0.1`,
+  BFF on service names; production mgmt refuses `host.docker.internal` upstream URLs)
 - Observability (`docs/ops/observability.md`): `app/core/observability.py` is one file copied into every
   app (same drift check). It is the outermost middleware: `X-Request-Id` in and out, one access log line
   (`LOG_FORMAT=json` for collectors), and `GET /metrics` labelled by route template, never the raw path
-- Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
+- Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls. Never feed a key to the
+  console build: operators paste one at runtime (sessionStorage), and `vite.config.ts` refuses
+  credential-like `VITE_*` vars (ADR-017)
 - Do **not** delete product-local engines in consumer repos from this repo
 
 ## Commands

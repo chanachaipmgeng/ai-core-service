@@ -291,6 +291,30 @@ def test_production_refuses_proxy_key_equal_to_a_client_key(monkeypatch: pytest.
             pass
 
 
+def test_production_refuses_upstreams_on_host_docker_internal(monkeypatch: pytest.MonkeyPatch):
+    env = {
+        "APP_ENV": "production",
+        "CORE_API_KEYS": STRONG_CLIENT_KEY,
+        "PROXY_API_KEY": STRONG_PROXY_KEY,
+        "CORS_ALLOW_ORIGINS": "https://console.example.com",
+        "PROJECT_API_KEYS": "",
+        "GATEWAY_URL": "http://host.docker.internal:8088",
+        "VISION_URL": "http://HOST.docker.internal:8090/",
+    }
+    with pytest.raises(RuntimeError) as caught:
+        with mgmt_client(monkeypatch, **env):
+            pass
+    message = str(caught.value)
+    assert "GATEWAY_URL" in message
+    assert "VISION_URL" in message
+    assert "FACE_URL" not in message  # a private name passes
+
+
+def test_development_allows_upstreams_on_host_docker_internal(monkeypatch: pytest.MonkeyPatch):
+    with mgmt_client(monkeypatch, APP_ENV="development", GATEWAY_URL="http://host.docker.internal:8088") as client:
+        assert client.get("/health").status_code == 200
+
+
 def test_production_starts_when_configured(monkeypatch: pytest.MonkeyPatch):
     env = {
         "APP_ENV": "production",

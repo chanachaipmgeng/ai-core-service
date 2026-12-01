@@ -12,6 +12,14 @@ for app_dir in face vision registry mgmt; do
   done
 done
 
+echo "== upstream port bindings =="
+# Only the BFF should call gateway/face/vision/registry. Every compose mapping of their ports
+# must go through UPSTREAM_BIND so production can keep them on loopback.
+if grep -nE '^\s*-\s*"?[^#]*\b(8088|8089|8090|8091):(8088|8089|8090|8091)' deploy/docker-compose*.yml \
+    | grep -v 'UPSTREAM_BIND'; then
+  echo "publish upstream ports as \"\${UPSTREAM_BIND:-0.0.0.0}:PORT:PORT\""; exit 1
+fi
+
 echo "== gateway tests =="
 PYTHONPATH=apps/gateway python3 -m pytest apps/gateway/tests -q -o pythonpath=apps/gateway
 

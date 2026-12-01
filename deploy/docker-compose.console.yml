@@ -26,7 +26,7 @@ services:
         VITE_USE_MGMT: "true"
         VITE_MGMT_SAME_ORIGIN: "true"
         VITE_MGMT_URL: ""
-        VITE_API_KEY: ${CORE_API_KEYS:-dev-key-change-me}
+        # No key here: the bundle is public. Paste a key in Settings (ADR-017).
     ports:
       - "8092:8092"
     extra_hosts:

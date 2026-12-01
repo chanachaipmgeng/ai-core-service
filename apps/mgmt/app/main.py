@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import time
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -50,7 +51,7 @@ DEFAULT_DB_PASSWORDS = ("ai_core", "postgres", "password", "changeme")
 
 
 def mgmt_production_problems(settings: Settings, keys: KeyDirectory) -> list[str]:
-    """Base checks plus the BFF's own: upstream key, database password, webhook egress."""
+    """Base checks plus the BFF's own: upstream key and URLs, database password, webhook egress."""
     if not is_production(settings.app_env):
         return []
     problems = production_problems(
@@ -71,6 +72,12 @@ def mgmt_production_problems(settings: Settings, keys: KeyDirectory) -> list[str
         problems.append("OPS_DATABASE_URL uses a default Postgres password")
     if settings.job_webhook_allow_private:
         problems.append("JOB_WEBHOOK_ALLOW_PRIVATE must be false in production")
+    for process, upstream_url in settings.process_urls().items():
+        if urlsplit(upstream_url).hostname == "host.docker.internal":
+            problems.append(
+                f"{process.upper()}_URL must reach the upstream by a private name (for example the compose "
+                "service), not host.docker.internal, which needs the upstream port published beyond loopback"
+            )
     return problems
 
 

@@ -57,7 +57,9 @@ def _create(client: TestClient, project_id: str) -> None:
     assert response.status_code == 201, response.text
 
 
-def _upload(client: TestClient, project_id: str, kind: str, name: str = "frame.png", label: str = "", data: bytes = PNG):
+def _upload(
+    client: TestClient, project_id: str, kind: str, name: str = "frame.png", label: str = "", data: bytes = PNG
+):
     return client.post(
         "/v1/mgmt/media",
         headers=SERVICE,

@@ -170,7 +170,9 @@ async def face_quality(
             return engine.quality(image_bytes, angle=ang)
 
         result = await run_on_face_gpu(_run, kind="other")
-        return FaceQualityResponse(ok=bool(result["ok"]), reason=result.get("reason"), scores=result.get("scores") or {})
+        return FaceQualityResponse(
+            ok=bool(result["ok"]), reason=result.get("reason"), scores=result.get("scores") or {}
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

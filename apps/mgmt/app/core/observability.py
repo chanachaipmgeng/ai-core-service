@@ -106,7 +106,7 @@ class Metrics:
             ]
             for (method, route), buckets in sorted(self._buckets.items()):
                 base = f'service="{svc}",method="{_label(method)}",route="{_label(route)}"'
-                for bound, value in zip(LATENCY_BUCKETS, buckets):
+                for bound, value in zip(LATENCY_BUCKETS, buckets, strict=True):
                     lines.append(f'ai_core_http_request_duration_seconds_bucket{{{base},le="{bound:g}"}} {value}')
                 count = self._counts[(method, route)]
                 lines.append(f'ai_core_http_request_duration_seconds_bucket{{{base},le="+Inf"}} {count}')

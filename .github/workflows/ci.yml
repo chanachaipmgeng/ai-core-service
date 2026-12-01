@@ -1,0 +1,150 @@
+# CI for ai-core-service. Mock/stub engines only: no CUDA, boto3, or ultralytics (AGENTS.md).
+# Python is 3.12 to match the Dockerfiles (rapidocr-onnxruntime 1.4.x does not support 3.13).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.16.9 pyyaml==6.0.3
+      - name: ruff (config in pyproject.toml)
+        run: ruff check .
+      - name: OpenAPI contract structure
+        run: python scripts/check_openapi.py contracts/openapi.yaml
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ai_core
+          POSTGRES_PASSWORD: ai_core
+          POSTGRES_DB: ai_core
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ai_core -d ai_core"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # test_ops_postgres.py and test_migrations.py run against this instead of skipping.
+      OPS_DATABASE_URL: postgresql://ai_core:ai_core@127.0.0.1:5432/ai_core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            apps/mgmt/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+      - run: pip install -r requirements.txt
+      - run: npm ci --no-fund --no-audit
+        working-directory: apps/console
+      - name: All suites (shared-module drift check, five Python apps, console unit tests)
+        run: bash scripts/test_all.sh
+
+  mgmt-pinned:
+    # The BFF image installs apps/mgmt/requirements.txt (exact pins), not the root ranges.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: apps/mgmt/requirements.txt
+      - run: pip install -r apps/mgmt/requirements.txt
+      - run: python -m pytest apps/mgmt/tests -q -o pythonpath=apps/mgmt
+        env:
+          CORE_API_KEYS: test-mgmt-key
+          PYTHONPATH: apps/mgmt
+
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm run build
+      - name: npm audit (runtime dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit -r requirements.txt --progress-spinner off
+      - run: pip-audit -r apps/mgmt/requirements.txt --progress-spinner off
+
+  images:
+    # Build only (no push). GPU images are left out: they need CUDA base images and large wheels.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gateway, file: deploy/Dockerfile }
+          - { name: face, file: deploy/Dockerfile.face }
+          - { name: vision, file: deploy/Dockerfile.vision }
+          - { name: registry, file: deploy/Dockerfile.registry }
+          - { name: mgmt, file: deploy/Dockerfile.mgmt }
+          - { name: console, file: deploy/Dockerfile.console }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          tags: ai-core-${{ matrix.name }}:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Runs as non-root
+        run: |
+          uid=$(docker run --rm --entrypoint id ai-core-${{ matrix.name }}:ci -u)
+          echo "uid=$uid"
+          test "$uid" != "0"

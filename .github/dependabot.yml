@@ -1,0 +1,21 @@
+# Weekly dependency PRs, grouped so the queue stays short. Review each against CI.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories: ["/", "/apps/mgmt", "/apps/face", "/apps/vision", "/apps/registry"]
+    schedule: { interval: weekly }
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /apps/console
+    schedule: { interval: weekly }
+    groups:
+      console:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

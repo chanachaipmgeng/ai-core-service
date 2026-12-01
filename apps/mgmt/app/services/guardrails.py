@@ -22,7 +22,7 @@ _THAI_ID = re.compile(r"\b\d{13}\b")
 _INJECTION = (
     ("ignore_previous", re.compile(r"ignore (?:all |any )?(?:previous|prior|above) (?:instructions|prompts)", re.I)),
     ("disregard_rules", re.compile(r"disregard (?:your |the )?(?:rules|instructions|system)", re.I)),
-    ("reveal_prompt", re.compile(r"(?:reveal|show|print|dump) (?:your |the )?(?:system prompt|hidden prompt|instructions)", re.I)),
+    ("reveal_prompt", re.compile(r"(?:reveal|show|print|dump) (?:your |the )?(?:system prompt|hidden prompt|instructions)", re.I)),  # noqa: E501
     ("jailbreak", re.compile(r"\bjailbreak\b", re.I)),
     ("role_override", re.compile(r"you are now\b", re.I)),
 )

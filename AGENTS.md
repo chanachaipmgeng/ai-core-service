@@ -58,11 +58,18 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 ## Commands
 
 ```bash
+# Python 3.12 (rapidocr-onnxruntime 1.4.x does not install on 3.13)
 pip install -r requirements.txt
-bash scripts/test_all.sh
+bash scripts/test_all.sh            # set OPS_DATABASE_URL to also run the Postgres tests
+ruff check .                        # config in pyproject.toml
+python scripts/check_openapi.py     # contract structure
 
 cd apps/console && npm install && npm test && npm run build
 ```
+
+CI (`.github/workflows/ci.yml`) runs lint, every suite against Postgres 16, the mgmt suite on its
+exact pins, the console build, `pip-audit` / `npm audit`, and builds every CPU image (non-root check).
+Dependabot (`.github/dependabot.yml`) opens weekly grouped updates.
 
 ## Extending core
 

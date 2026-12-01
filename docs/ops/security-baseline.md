@@ -14,6 +14,7 @@ setting, never its value) when:
 | mgmt | `PROXY_API_KEY` is empty, or equals a `CORE_API_KEYS` / `PROJECT_API_KEYS` key |
 | mgmt | `OPS_STORE_BACKEND=postgres` and `OPS_DATABASE_URL` uses a default password |
 | mgmt | `JOB_WEBHOOK_ALLOW_PRIVATE=true` |
+| mgmt | `GATEWAY_URL`, `FACE_URL`, `VISION_URL` or `REGISTRY_URL` points at `host.docker.internal` |
 
 `APP_ENV=development` (default) keeps today's behavior, so pytest and local compose are unchanged.
 
@@ -36,6 +37,58 @@ that calls an upstream directly (`AI_CORE_GATEWAY_URL`, ...) then needs the upst
 skips quota and audit. Prefer `AI_CORE_MGMT_URL`.
 
 Service keys are compared with `hmac.compare_digest`.
+
+## Network: only the BFF reaches the upstreams
+
+Compose publishes gateway, face, vision and registry (`8088`–`8091`) on `UPSTREAM_BIND`, which
+defaults to `0.0.0.0` so products that call an upstream directly keep working. In production, keep
+those ports on loopback and point the BFF at the compose service names:
+
+```env
+UPSTREAM_BIND=127.0.0.1
+GATEWAY_URL=http://gateway:8088
+FACE_URL=http://face:8089
+VISION_URL=http://vision:8090
+REGISTRY_URL=http://registry:8091
+```
+
+The BFF (`8093`) and the console (`8092`) stay published. Products use `AI_CORE_MGMT_URL`. An
+operator on the host can still `curl 127.0.0.1:8088/health`.
+
+`APP_ENV=production` refuses upstream URLs on `host.docker.internal`. That name reaches the
+upstreams through the host's published ports, which only works when they are bound beyond
+loopback. The console's legacy `/proxy/*` paths use the same route, so they stop answering. The
+default mgmt path (`/v1/`) is unaffected.
+
+`scripts/test_all.sh` fails if a compose file publishes `8088`–`8091` without `UPSTREAM_BIND`.
+
+On Kubernetes, do not expose the upstream Services outside the cluster, and allow ingress to them
+only from the BFF:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-core-upstreams-from-bff
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [gateway, face, vision, registry] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: mgmt }
+    # registry calls vision /v1/vision/reload after activate
+    - from:
+        - podSelector:
+            matchLabels: { app: registry }
+      ports:
+        - { port: 8090 }
+```
+
+Adjust the labels to your manifests. A NetworkPolicy only applies when the cluster's network
+plugin enforces it.
 
 ## Token cost
 
@@ -97,5 +150,4 @@ console on a private network.
 
 ## Not covered yet
 
-- Upstream ports are still published for the dual path. On Kubernetes, use NetworkPolicy so only
-  the BFF reaches them.
+- Webhook DNS rebinding (see Webhooks): needs an egress proxy.

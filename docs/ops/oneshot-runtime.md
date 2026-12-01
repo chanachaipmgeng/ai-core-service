@@ -65,7 +65,8 @@ AI_CORE_MGMT_URL=http://<ai-core-host>:8093
 AI_CORE_API_KEY=<same as CORE_API_KEYS>
 ```
 
-Optional direct URLs (override mgmt resolve):
+Optional direct URLs (override mgmt resolve). They skip BFF quota and audit, and they stop
+answering from other hosts when `UPSTREAM_BIND=127.0.0.1` (`docs/ops/security-baseline.md`):
 
 ```bash
 AI_CORE_URL=http://<ai-core-host>:8088          # or AI_CORE_GATEWAY_URL

@@ -4,7 +4,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     ports:
-      - "8088:8088"
+      # Upstream: only the BFF should call it. UPSTREAM_BIND=127.0.0.1 keeps it off the network.
+      - "${UPSTREAM_BIND:-0.0.0.0}:8088:8088"
     environment:
       CORE_API_KEYS: ${UPSTREAM_API_KEYS:-${CORE_API_KEYS:-dev-key-change-me}}
       APP_ENV: ${APP_ENV:-development}

@@ -48,7 +48,8 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   `CORS_ALLOW_ORIGINS=*`, and (BFF) a missing or shared `PROXY_API_KEY`. `app/core/security.py` is one
   file copied into every app; `scripts/test_all.sh` fails if the copies differ. The BFF owns token cost
   (`TOKEN_COST_RULES`; a caller can raise it, never lower it), caps bodies (`CORE_MAX_BODY_BYTES`), and
-  refuses private webhook targets
+  refuses private webhook targets. Upstream ports publish on `UPSTREAM_BIND` (production: `127.0.0.1`,
+  BFF on service names; production mgmt refuses `host.docker.internal` upstream URLs)
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls. Never feed a key to the
   console build: operators paste one at runtime (sessionStorage), and `vite.config.ts` refuses
   credential-like `VITE_*` vars (ADR-017)

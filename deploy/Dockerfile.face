@@ -1,4 +1,4 @@
-# CPU / CI face image. Default FACE_ENGINE=mock (no InsightFace wheels).
+# CPU / CI face image. Default FACE_ENGINE=mock (no InsightFace wheels). Runs as a non-root user.
 # For production CUDA InsightFace, use deploy/Dockerfile.face.gpu + docker-compose.face.gpu.yml.
 #
 # Optional CPU InsightFace build (no NVIDIA):
@@ -8,6 +8,16 @@ ARG BUILD_ENGINE=mock
 FROM python:3.12-slim
 
 ARG BUILD_ENGINE=mock
+ARG APP_UID=10001
+ARG APP_GID=10001
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Same UID/GID as the GPU images, so shared volumes (/models, /data/registry) match.
+RUN groupadd --gid ${APP_GID} app \
+    && useradd --uid ${APP_UID} --gid ${APP_GID} --home-dir /home/app --create-home --shell /usr/sbin/nologin app
 
 WORKDIR /app
 
@@ -18,10 +28,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements.txt .
 COPY apps/face/requirements.txt /tmp/face-requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir -r /tmp/face-requirements.txt \
+RUN pip install -r requirements.txt \
+    && pip install -r /tmp/face-requirements.txt \
     && if [ "$BUILD_ENGINE" = "insightface" ]; then \
-         pip install --no-cache-dir insightface==0.7.3 onnxruntime==1.21.0 onnx>=1.16.0; \
+         pip install insightface==0.7.3 onnxruntime==1.21.0 onnx>=1.16.0; \
        fi
 
 COPY apps/face /app/apps/face
@@ -33,14 +43,19 @@ ENV HOST=0.0.0.0
 ENV PORT=8089
 ENV FACE_ENGINE=${BUILD_ENGINE}
 
-# When BUILD_ENGINE=insightface, warm buffalo_l so runtime does not need network.
+USER ${APP_UID}:${APP_GID}
+
+# When BUILD_ENGINE=insightface, warm buffalo_l into the app user's home so runtime needs no network.
 RUN if [ "$BUILD_ENGINE" = "insightface" ]; then \
-      HOME=/root python -c "from insightface.app import FaceAnalysis; \
+      HOME=/home/app python -c "from insightface.app import FaceAnalysis; \
 app = FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider']); \
 app.prepare(ctx_id=-1, det_size=(640, 640)); \
 print('InsightFace buffalo_l ready')"; \
     fi
 
 EXPOSE 8089
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8089/health', timeout=4)" || exit 1
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8089"]

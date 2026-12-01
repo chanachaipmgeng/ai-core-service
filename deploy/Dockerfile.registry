@@ -1,11 +1,24 @@
+# Registry (:8091), REGISTRY_BACKEND=mock by default. Runs as a non-root user.
+# For S3 + CUDA train, use deploy/Dockerfile.registry.gpu.
 FROM python:3.12-slim
+
+ARG APP_UID=10001
+ARG APP_GID=10001
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Same UID/GID as the GPU images, so shared volumes (/models, /data/registry) match.
+RUN groupadd --gid ${APP_GID} app \
+    && useradd --uid ${APP_UID} --gid ${APP_GID} --home-dir /home/app --create-home --shell /usr/sbin/nologin app
 
 WORKDIR /app
 
 COPY requirements.txt .
 COPY apps/registry/requirements.txt /tmp/registry-requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir -r /tmp/registry-requirements.txt
+RUN pip install -r requirements.txt \
+    && pip install -r /tmp/registry-requirements.txt
 
 COPY apps/registry /app/apps/registry
 COPY contracts /app/contracts
@@ -16,6 +29,14 @@ ENV HOST=0.0.0.0
 ENV PORT=8091
 ENV REGISTRY_BACKEND=mock
 
+# Code stays root-owned (read-only to the app). Only data paths are writable.
+RUN mkdir -p /app/data /data/registry /models \
+    && chown ${APP_UID}:${APP_GID} /app/data /data/registry /models
+USER ${APP_UID}:${APP_GID}
+
 EXPOSE 8091
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=4)" || exit 1
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8091"]

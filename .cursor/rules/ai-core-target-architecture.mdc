@@ -22,6 +22,7 @@ OCR, RAG, stream registration, and guardrails are BFF routes on `:8093` (ADR-014
 - Do not add a live Triton control UI, and do not route vision or face detect through the Triton adapter while serving is still a stub.
 - Do not pull galleries, GraphRAG/Neo4j, ROI/PPE, CCTV, or tenant RBAC/SSO into this repo. They stay product-local until that service exists.
 - Do not store projects, embeddings, media, or jobs without `project_id`.
+- Do not let a project key read or write another project's rows. Cross-project copy is service-key `POST /v1/mgmt/copy` (ADR-020).
 
 ## Example
 

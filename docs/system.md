@@ -22,6 +22,9 @@ Each process has `/health` and `/ready`. CI stays on mock and stub (`FACE_ENGINE
 - `GET /v1/mgmt/status`, `GET /v1/mgmt/catalog`
 - `/v1/core/{gateway,face,vision,registry}/*` reverse proxy
 - `POST /v1/core/jobs` returns `job_id`. Poll `GET /v1/core/jobs/{job_id}` or pass `webhook_url`. Queue is `JOB_QUEUE_BACKEND=memory` (worker inside the BFF) or `redis` (`python -m app.jobs.worker`). Train hands off when `JOB_TRAIN_EXECUTOR=registry`. OCR and RAG run when the payload has work. Video and stream jobs record status only
+  - A run that raises (crash, upstream 5xx or unreachable) is re-queued with exponential backoff (`JOB_RETRY_BASE_SECONDS`, capped at `JOB_RETRY_MAX_SECONDS`) until `JOB_MAX_ATTEMPTS`, then ends `failed` with `dead_letter: true` and the webhook fires once. A failure the executor reports (bad payload, unknown source, registry 4xx) is final. `GET /v1/mgmt/jobs/dead-letter` (service key) lists dead letters; `POST /v1/core/jobs/{job_id}/retry` re-queues a failed job of the caller's project
+  - `Idempotency-Key` (per project): the same key and body returns the original job with 200 and `Idempotent-Replayed: true`; the same key with another body is 409
+  - Several BFF replicas: use `JOB_QUEUE_BACKEND=redis` with the separate worker. With the Postgres ops store and the memory queue, a job is claimed only by the replica that accepted it, and a restarting replica re-queues every `running` row
 - `POST /v1/core/ocr` and `POST /v1/core/ocr/batch` — UTF-8, a digital PDF text layer (`pypdf`), scanned PDF pages (`pypdfium2` then RapidOCR), PNG/JPEG pixels (RapidOCR). `live_model` stays false
 - `POST /v1/core/rag/documents`, `/query`, `/ingest` — chunk, embed, cosine-plus-lexical rerank for one `project_id`. Default embedder is the local hash. `RAG_EMBED_BACKEND=gateway` calls the gateway and does not fall back
 - `POST /v1/core/stream/sources` — register `rtsp`, `webrtc`, or `audio`. `ingest` stays false

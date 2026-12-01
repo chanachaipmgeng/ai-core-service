@@ -1002,12 +1002,25 @@ paths:
         The key's project_id is stored on the job. Optional webhook_url is invoked
         after a terminal status. Rate limit, token quota, and the per-project
         circuit breaker apply before the job is queued.
+        A run that raises (crash, upstream outage) is re-queued with exponential
+        backoff until JOB_MAX_ATTEMPTS, then ends failed with dead_letter=true. A
+        failure the executor reports (bad payload, upstream 4xx) is final.
+        With Idempotency-Key, the same key and body returns the original job (200,
+        Idempotent-Replayed: true); the same key with another body is 409.
       operationId: createCoreJob
       servers:
         - url: http://localhost:8093
       security:
         - ApiKeyAuth: []
         - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9._:-]{1,128}$"
+          description: Scoped to the caller's project.
       requestBody:
         required: true
         content:
@@ -1029,6 +1042,17 @@ paths:
                   type: string
                   format: binary
       responses:
+        "200":
+          description: Idempotent replay of the job this key created
+          headers:
+            Idempotent-Replayed:
+              schema:
+                type: string
+                enum: ["true"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
         "202":
           description: Job accepted
           content:
@@ -1041,6 +1065,12 @@ paths:
           $ref: "#/components/responses/MgmtError"
         "403":
           $ref: "#/components/responses/MgmtError"
+        "409":
+          description: Idempotency-Key reused with a different request body (idempotency_conflict)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
         "413":
           $ref: "#/components/responses/MgmtError"
         "429":
@@ -1055,6 +1085,80 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MgmtError"
+  /v1/core/jobs/{job_id}/retry:
+    post:
+      tags: [jobs]
+      summary: Re-queue a failed job of the caller's project
+      description: |
+        Resets attempts and dead_letter and queues the job again. Only status=failed
+        can be retried (409 otherwise). Another project's job is 404.
+      operationId: retryCoreJob
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Job queued again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+        "409":
+          $ref: "#/components/responses/MgmtError"
+        "503":
+          $ref: "#/components/responses/MgmtError"
+  /v1/mgmt/jobs/dead-letter:
+    get:
+      tags: [jobs]
+      summary: Jobs that failed after every retry (service key)
+      operationId: listDeadLetterJobs
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project_id:
+                    type: string
+                    nullable: true
+                  count:
+                    type: integer
+                  jobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CoreJob"
+        "401":
+          $ref: "#/components/responses/MgmtError"
   /v1/core/jobs/{job_id}:
     get:
       tags: [jobs]
@@ -2358,6 +2462,22 @@ components:
         updated_at:
           type: string
           format: date-time
+        attempts:
+          type: integer
+          description: Runs started so far.
+        max_attempts:
+          type: integer
+        next_attempt_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a queued retry becomes claimable.
+        dead_letter:
+          type: boolean
+          description: Failed after max_attempts on a transient error. POST .../retry re-queues it.
+        idempotency_key:
+          type: string
+          nullable: true
     OcrDocument:
       type: object
       properties:

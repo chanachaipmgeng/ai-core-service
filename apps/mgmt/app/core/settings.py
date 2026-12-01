@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     job_webhook_secret: str = ""
     job_max_body_bytes: int = 5_000_000
     job_max_active_per_project: int = 4
+    # A run that raises (crash, upstream outage) is re-queued with backoff until this many runs.
+    # A failure the executor reports (bad payload, unknown source, upstream 4xx) is final.
+    job_max_attempts: int = 3
+    job_retry_base_seconds: float = 2.0
+    job_retry_max_seconds: float = 300.0
     # memory (default, pytest) | fs | postgres. Postgres is this store, not a second directory.
     # The RAG index uses this same backend (process, OPS_STORE_DIR/rag.json, or rag_* tables).
     ops_store_backend: str = "memory"

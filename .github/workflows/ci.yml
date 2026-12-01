@@ -47,9 +47,17 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U ai_core -d ai_core"
           --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      # test_ops_postgres.py and test_migrations.py run against this instead of skipping.
+      # The Postgres tests (ops store, migrations, shared state, job queue) run against this instead of skipping.
       OPS_DATABASE_URL: postgresql://ai_core:ai_core@127.0.0.1:5432/ai_core
+      # The Redis job-queue test (test_job_reliability.py) runs against this.
+      REDIS_TEST_URL: redis://127.0.0.1:6379/15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,7 +72,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: apps/console/package-lock.json
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt redis==5.2.1
       - run: npm ci --no-fund --no-audit
         working-directory: apps/console
       - name: All suites (shared-module drift check, five Python apps, console unit tests)

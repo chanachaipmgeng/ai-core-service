@@ -165,6 +165,7 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
             ).fetchall()
         }
         assert tables == {
+            "schema_migrations",
             "projects",
             "api_keys",
             "usage_logs",

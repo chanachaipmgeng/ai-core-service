@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     ops_store_backend: str = "memory"
     ops_store_dir: str = "./data/ops"
     ops_database_url: str = ""
+    # true: apply pending app/ops/migrations at startup. false: refuse to start while any are pending.
+    ops_auto_migrate: bool = True
     # hash (default, pytest) or gateway (HTTP call to the existing embeddings route).
     rag_embed_backend: str = "hash"
     rag_chunk_size: int = 480

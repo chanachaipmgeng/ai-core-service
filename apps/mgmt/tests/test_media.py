@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.core.settings import get_settings
 from app.main import app
 from app.ops.artifacts import S3ArtifactStore, set_artifact_override
-from app.ops.schema import _STATEMENTS
+from app.ops.migrate import discover
 
 SERVICE = {"X-API-Key": "test-mgmt-key"}
 PNG = b"\x89PNG\r\n\x1a\nops-image"
@@ -67,7 +67,8 @@ def _upload(client: TestClient, project_id: str, kind: str, name: str = "frame.p
 
 
 def test_schema_media_table_has_no_file_bytes():
-    sql = "\n".join(_STATEMENTS).lower()
+    # Every migration, so a later file cannot add file bytes or a vector column either.
+    sql = "\n".join(m.sql for m in discover()).lower()
     assert "create table if not exists media_images" in sql
     assert "create table if not exists rag_documents" in sql
     assert "create table if not exists rag_chunks" in sql

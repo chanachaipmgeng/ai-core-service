@@ -37,9 +37,9 @@ Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Tr
 
 ## Postgres
 
-`OPS_STORE_BACKEND=postgres` is the same ops store. Mgmt compose starts Postgres 16. Tables, created on startup, with no migration tool and no vector extension:
+`OPS_STORE_BACKEND=postgres` is the same ops store. Mgmt compose starts Postgres 16. Tables come from versioned SQL migrations in `apps/mgmt/app/ops/migrations` (ADR-017; `OPS_AUTO_MIGRATE=true` applies them at startup, `python -m app.ops.migrate up` applies them as a deploy step). No vector extension:
 
-`projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF).
+`schema_migrations`, `projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF).
 
 On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations and guardrail eval results stay in the BFF process. In-flight count and the half-open probe reset on process start.
 

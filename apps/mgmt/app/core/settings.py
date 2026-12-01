@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     breaker_failure_threshold: int = 5
     breaker_recovery_seconds: float = 30.0
     breaker_max_inflight: int = 8
+    # CONTROLS_BACKEND=redis: an in-flight slot whose finish never arrives (crash, cancelled request)
+    # is released after this long. Keep it above the longest request (proxy timeout is 120s).
+    controls_inflight_lease_seconds: float = 150.0
     # memory (default; Redis is not in compose) or redis. Not both, and not a second broker.
     job_queue_backend: str = "memory"
     controls_backend: str = "memory"

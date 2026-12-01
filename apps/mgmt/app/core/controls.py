@@ -237,6 +237,7 @@ def build_controls(settings: Settings, directory: KeyDirectory, store=None) -> A
             failure_threshold=settings.breaker_failure_threshold,
             recovery_seconds=settings.breaker_recovery_seconds,
             max_inflight=settings.breaker_max_inflight,
+            inflight_lease_seconds=settings.controls_inflight_lease_seconds,
         )
     raise RuntimeError(
         f"Unknown CONTROLS_BACKEND={backend!r}. Use memory (default) or redis — not a second limiter."

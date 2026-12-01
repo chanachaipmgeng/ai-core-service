@@ -49,7 +49,9 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   file copied into every app; `scripts/test_all.sh` fails if the copies differ. The BFF owns token cost
   (`TOKEN_COST_RULES`; a caller can raise it, never lower it), caps bodies (`CORE_MAX_BODY_BYTES`), and
   refuses private webhook targets
-- Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls
+- Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls. Never feed a key to the
+  console build: operators paste one at runtime (sessionStorage), and `vite.config.ts` refuses
+  credential-like `VITE_*` vars (ADR-017)
 - Do **not** delete product-local engines in consumer repos from this repo
 
 ## Commands

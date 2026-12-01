@@ -83,9 +83,19 @@ protection, send webhook egress through a forward proxy that enforces the same r
 Postgres publishes `5432` on `127.0.0.1` only (`OPS_POSTGRES_BIND` to change it). The BFF reaches
 it by service name.
 
+## Ops Console key
+
+The console bundle holds no key (ADR-017). The image has no key build arg, and `vite.config.ts`
+refuses to build when a `VITE_*` variable named like a credential (`KEY`, `SECRET`, `TOKEN`,
+`PASSWORD`, `CREDENTIAL`) is set. nginx forwards the browser's `X-API-Key` and adds none.
+
+Each operator pastes a key in Settings. It is kept in `sessionStorage` for that tab only and
+cleared when the tab closes. Use an issued project key with the scopes the labs need. The Projects,
+Keys, Usage, Audit, Datasets and status pages (`/v1/mgmt/*`) need a `CORE_API_KEYS` service key. A
+script injected into the console origin could read the key while the tab is open, so keep the
+console on a private network.
+
 ## Not covered yet
 
-- The console image builds `VITE_API_KEY` from `CORE_API_KEYS`, so that key is readable in the
-  browser bundle. Keep the console on a private network until it uses an issued, scoped key.
 - Upstream ports are still published for the dual path. On Kubernetes, use NetworkPolicy so only
   the BFF reaches them.

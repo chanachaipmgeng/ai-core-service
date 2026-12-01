@@ -14,7 +14,8 @@ dev/ops surface that can grow when new core processes appear.
 
 Ship `apps/console` — Vite + React + TypeScript SPA on port **8092**:
 
-- Auth: same service `X-API-Key` (`CORE_API_KEYS`); no tenant JWT / SSO
+- Auth: `X-API-Key` pasted at runtime, kept in `sessionStorage`, never built into the bundle
+  (ADR-017); no tenant JWT / SSO
 - Talks to OpenAPI processes only (8088–8091); settings persisted in `localStorage`
 - Service **catalog** (`src/services/catalog.ts`) lists processes + panels; adding a
   future core process = catalog entry + panel route

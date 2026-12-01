@@ -24,9 +24,19 @@ export function SettingsPanel() {
             <label htmlFor="apiKey">X-API-Key</label>
             <input
               id="apiKey"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="paste a key for this tab"
               value={settings.apiKey}
               onChange={(e) => setSettings({ ...settings, apiKey: e.target.value })}
             />
+            <p className="hint" style={{ marginTop: "0.35rem" }}>
+              Kept in this tab only (sessionStorage) and cleared when the tab closes. The console
+              image holds no key. Use an issued project key for labs and <code>/v1/core/*</code>;
+              the Projects, Keys, Usage, Audit, Datasets and status pages need a{" "}
+              <code>CORE_API_KEYS</code> service key.
+            </p>
           </div>
           <label className="toggle">
             <input

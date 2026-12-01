@@ -119,7 +119,14 @@ export function OpsShell() {
             <ProjectSwitcher view={view} onSelect={chooseProject} onRetry={() => void load()} />
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[11px] text-muted">
-                {mode} · key {key}
+                {mode} · key{" "}
+                {settings.apiKey ? (
+                  key
+                ) : (
+                  <NavLink to={shellPath("settings")} className="!text-accent underline">
+                    not set: paste one in Settings
+                  </NavLink>
+                )}
               </span>
               <TritonMark />
             </div>

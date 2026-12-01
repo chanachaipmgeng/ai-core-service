@@ -5,7 +5,7 @@ alwaysApply: true
 
 # AI-core target architecture
 
-OCR, RAG, stream registration, and guardrails are BFF routes on `:8093` (ADR-014, ADR-015). They are honest engines: text/PDF/PNG/JPEG OCR, a per-project RAG index on the ops-store backend, a stream record, and rule checks. Do not add a second door or a second architecture. Ports stay gateway `:8088`, face `:8089`, vision `:8090`, registry+train `:8091`, console `:8092`. The Mgmt BFF on `:8093` is the only door.
+OCR, RAG, stream registration, and guardrails are BFF routes on `:8093` (ADR-014, ADR-015). They are honest engines: text/PDF/PNG/JPEG OCR, a per-project RAG index on the ops-store backend, a stream record, and rule checks. Do not add a second door or a second architecture. Ports stay gateway `:8088`, face `:8089`, vision `:8090`, registry+train `:8091`, console `:8092`. The Mgmt BFF on `:8093` is the only door. In production the upstream ports stay on loopback (`UPSTREAM_BIND=127.0.0.1`) and the console bundle holds no key; see `security-baseline.mdc`.
 
 ## Do
 

@@ -1,0 +1,34 @@
+---
+description: Security baseline (docs/ops/security-baseline.md, ADR-017). APP_ENV=production refuses unsafe settings. Only the BFF reaches upstream ports. No key in the console bundle. The BFF owns token cost, body size, and webhook egress.
+alwaysApply: true
+---
+
+# Security baseline
+
+One concern: what must stay closed. The full text is `docs/ops/security-baseline.md`. `APP_ENV=development` (the default) keeps pytest and local compose unchanged, so a check belongs behind `APP_ENV=production` unless it is safe everywhere.
+
+## Do
+
+- Production guard: `app/core/security.py` (`production_problems`, `enforce_production`) refuses to start on an empty, dev-default, or short (< 24 chars) `CORE_API_KEYS`, and on `CORS_ALLOW_ORIGINS` empty or `*`. mgmt adds its own checks in `mgmt_production_problems` (`apps/mgmt/app/main.py`): `PROXY_API_KEY` missing or equal to a client key, a default Postgres password, `JOB_WEBHOOK_ALLOW_PRIVATE=true`, and an upstream `*_URL` on `host.docker.internal`. Messages name the setting, never its value. Add a test for each new check in `apps/mgmt/tests/test_security.py`.
+- `app/core/security.py` is one file copied into all five apps (every package is named `app`). Edit `apps/gateway/app/core/security.py`, then copy it to face, vision, registry, and mgmt. `scripts/test_all.sh` fails when the copies differ.
+- Compare service keys with `key_matches` (`hmac.compare_digest`), not `==` or `in`.
+- Upstream key: the BFF sends `PROXY_API_KEY`. Compose gives the upstreams `UPSTREAM_API_KEYS` (same value) as their `CORE_API_KEYS`. No client key opens an upstream.
+- Network: publish gateway, face, vision, and registry ports as `"${UPSTREAM_BIND:-0.0.0.0}:PORT:PORT"`. Production sets `UPSTREAM_BIND=127.0.0.1` and points `GATEWAY_URL`, `FACE_URL`, `VISION_URL`, `REGISTRY_URL` at the compose service names. `scripts/test_all.sh` fails on an upstream port without `UPSTREAM_BIND`. On Kubernetes, a NetworkPolicy lets only mgmt (and registry → vision `:8090` reload) reach them. Postgres publishes on `OPS_POSTGRES_BIND` (default `127.0.0.1`).
+- Token cost is decided by the BFF: `TOKEN_COST_RULES` (longest `/v1/core/` prefix wins) else `DEFAULT_TOKEN_COST`. `X-Token-Cost` and a job's `tokens` can raise the debit, never lower it.
+- `CORE_MAX_BODY_BYTES` caps every `/v1/core/*` body (413). Check the key first, so an unauthenticated caller never makes the BFF read a body.
+- Webhooks: http(s) only, no userinfo, no redirects. Refuse private, loopback, link-local, metadata, multicast, and reserved targets at submit and again after DNS. `JOB_WEBHOOK_SECRET` signs `timestamp.body` with HMAC-SHA256.
+- Ops Console key (ADR-017): the operator pastes it in Settings. It lives in `sessionStorage` only. Read `import.meta.env.VITE_*` by static name. `apps/console/vite.config.ts` refuses a non-empty `VITE_*` whose name contains `KEY`, `SECRET`, `TOKEN`, `PASSWORD`, or `CREDENTIAL`. nginx forwards the browser's `X-API-Key` and adds none.
+
+## Don't
+
+- Do not feed any key to the console build (`VITE_API_KEY`, Dockerfile `ARG`, compose `args`), store it in `localStorage`, or read `import.meta.env[name]` dynamically. Vite inlines every `VITE_*` value into the public bundle.
+- Do not make nginx in the console image inject a key. Anyone who reaches `:8092` would get its authority.
+- Do not publish an upstream port without `UPSTREAM_BIND`, or default the BFF's upstream URLs to `host.docker.internal` in production.
+- Do not let a caller lower token cost, send `Access-Control-Allow-Credentials` with `CORS_ALLOW_ORIGINS=*`, or log a key value.
+- Do not edit one copy of `app/core/security.py` alone.
+
+## Example
+
+Do: add a new upstream as `"${UPSTREAM_BIND:-0.0.0.0}:8094:8094"`, reach it from mgmt by service name, add its URL to `process_urls()` so the production guard covers it, and add `8094` to the port check in `scripts/test_all.sh`.
+
+Don't: add `VITE_ADMIN_TOKEN: ${CORE_API_KEYS}` to `deploy/docker-compose.console.yml`, or `ports: ["8094:8094"]` on an upstream.

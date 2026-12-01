@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { AnnotateRoundTrip } from "../components/AnnotateRoundTrip";
 import { EpochChart } from "../components/EpochChart";
 import { PageHeader } from "../components/PageHeader";
 import { ApiError, apiFetch, apiJson } from "../services/api";
@@ -59,6 +60,7 @@ export function TrainPanel() {
   const [epochs, setEpochs] = useState(1);
   const [imgsz, setImgsz] = useState(640);
   const [datasetUri, setDatasetUri] = useState("s3://demo/datasets/ppe");
+  const [datasetId, setDatasetId] = useState("");
   const [notes, setNotes] = useState("console live lab");
   const [autoPoll, setAutoPoll] = useState(true);
 
@@ -99,8 +101,9 @@ export function TrainPanel() {
       });
       const text = await res.text();
       if (!res.ok) throw new ApiError(`stage ${res.status}`, res.status, text);
-      const body = JSON.parse(text) as { datasetUri?: string };
+      const body = JSON.parse(text) as { datasetUri?: string; datasetId?: string };
       if (body.datasetUri) setDatasetUri(body.datasetUri);
+      if (body.datasetId) setDatasetId(body.datasetId);
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
     } finally {
@@ -236,6 +239,10 @@ export function TrainPanel() {
               <code>POST /v1/datasets/stage</code> — thin zip → pullable <code>datasetUri</code>
             </li>
             <li>
+              <code>GET /v1/datasets/{"{id}"}/export</code> and <code>POST …/import</code> — round trip to an
+              external annotate editor; the URI stays the same
+            </li>
+            <li>
               <code>POST /v1/train/jobs</code> — queue stub or ultralytics run
             </li>
             <li>
@@ -248,10 +255,17 @@ export function TrainPanel() {
           </ul>
           <p className="hint" style={{ marginTop: "0.75rem" }}>
             Stub completes in about a second with a synthetic loss/accuracy curve. Ultralytics fills history from
-            results.csv when that file exists. This lab does not include a dataset annotate editor.
+            results.csv when that file exists. Labels are made in an external editor (CVAT, Label Studio), not in core.
           </p>
         </div>
       </div>
+
+      <AnnotateRoundTrip
+        settings={settings}
+        datasetId={datasetId}
+        onDatasetId={setDatasetId}
+        onUri={setDatasetUri}
+      />
 
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2>Workers</h2>

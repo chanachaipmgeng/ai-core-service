@@ -131,6 +131,9 @@ protection, send webhook egress through a forward proxy that enforces the same r
 `CORS_ALLOW_ORIGINS` is a comma-separated list. `*` never sends `Access-Control-Allow-Credentials`
 (auth is a header, not a cookie). Production must list origins.
 
+Exposed response headers are `Content-Disposition` and `X-Dataset-Revision` only (the dataset
+export, ADR-019). Add a header there only when a browser must read it.
+
 ## Compose
 
 Postgres publishes `5432` on `127.0.0.1` only (`OPS_POSTGRES_BIND` to change it). The BFF reaches

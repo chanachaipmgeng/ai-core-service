@@ -126,7 +126,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AI Core Management",
-    version="0.12.0",
+    version="0.13.0",
     description=(
         "Ops Console BFF: status, reverse proxy, async jobs, per-project limits, "
         "projects, audit, and project-scoped dataset and gallery images, plus OCR "

@@ -55,6 +55,10 @@ class Settings(BaseSettings):
 
     # Thin dataset stage root (default: {REGISTRY_DATA_DIR}/datasets)
     dataset_stage_dir: str = ""
+    # Refuse a zip (stage or annotate import) whose files unpack to more than this.
+    dataset_max_extract_bytes: int = 2 * 1024 * 1024 * 1024
+    # External annotate editor (CVAT, Label Studio). Only shown as a link; core never calls it.
+    annotate_editor_url: str = ""
 
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}

@@ -51,6 +51,9 @@ def cors_options(raw_origins: str | None) -> dict[str, Any]:
         "allow_credentials": not wildcard,
         "allow_methods": ["*"],
         "allow_headers": ["*"],
+        # A cross-origin browser (console in dev, or direct URLs) cannot read other
+        # non-safelisted response headers. The dataset export needs these two.
+        "expose_headers": ["Content-Disposition", "X-Dataset-Revision"],
     }
 
 

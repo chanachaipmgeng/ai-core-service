@@ -13,7 +13,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
 | `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, OCR, RAG, stream status, guardrails, inference adapters, per-project limits, projects/keys/usage/audit, dataset/gallery images). No extra public port |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.12.0) |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.13.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
 | `deploy/` | Dockerfiles + compose |
@@ -36,7 +36,9 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 - One-shot NVIDIA bring-up: `docs/ops/oneshot-runtime.md`
 - Ready-model loop: activate/deploy materializes into `REGISTRY_MATERIALIZE_DIR`
   (shared `/models`); `POST /v1/models/{key}/rollback` restores the previous
-  production artifact and reloads vision; `POST /v1/datasets/stage`; console
+  production artifact and reloads vision; `POST /v1/datasets/stage`; annotate round trip
+  `GET /v1/datasets/{id}/export` → external editor → `POST /v1/datasets/{id}/import` keeps the same
+  `datasetUri` (ADR-019; no editor, history, or RBAC in core); console
   Promote & smoke and Rollback. Ops playground history is `POST /v1/ops/history`
   (comparison log, not a tenant CMS). Train lab reads `/v1/train/workers`
   (GPU fields stay empty until a worker reports). Ops dataset and face-gallery

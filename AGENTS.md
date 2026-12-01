@@ -16,7 +16,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `contracts/openapi.yaml` | HTTP contract SoT (v0.12.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
-| `deploy/` | Dockerfiles + compose |
+| `deploy/` | Dockerfiles + compose; Helm chart in `deploy/helm/ai-core` (`docs/ops/kubernetes.md`) |
 
 ## Hard constraints
 

@@ -1,0 +1,44 @@
+{{- if and .Values.worker.enabled (eq .Values.mgmt.jobQueueBackend "redis") }}
+{{- $sel := dict "root" . "component" "worker" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels:
+    {{- include "ai-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels: {{- include "ai-core.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ai-core.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "ai-core.image" (dict "root" . "name" .Values.mgmt.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.jobs.worker"]
+          env:
+            {{- include "ai-core.mgmtEnv" . | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: home, mountPath: /home/app }
+            - { name: app-data, mountPath: /app/data }
+            - { name: registry-data, mountPath: /data/registry }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: home, emptyDir: {} }
+        - { name: app-data, emptyDir: {} }
+        - { name: registry-data, emptyDir: {} }
+{{- end }}

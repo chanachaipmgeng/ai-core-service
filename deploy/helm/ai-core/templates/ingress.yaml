@@ -1,0 +1,42 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ai-core.fullname" . }}
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+  annotations:
+    # Keep /metrics internal; scrape it in-cluster.
+    nginx.ingress.kubernetes.io/server-snippet: |
+      location = /metrics { return 404; }
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.bff.host }}
+      http:
+        paths:
+          - path: /v1/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ai-core.svc" (dict "root" . "component" "mgmt") }}
+                port: { name: http }
+    {{- if .Values.console.enabled }}
+    - host: {{ .Values.ingress.console.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ai-core.svc" (dict "root" . "component" "console") }}
+                port: { name: http }
+    {{- end }}
+{{- end }}

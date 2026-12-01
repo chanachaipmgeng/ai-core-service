@@ -1,0 +1,107 @@
+{{- $sel := dict "root" . "component" "mgmt" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels:
+    {{- include "ai-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mgmt
+spec:
+  type: ClusterIP
+  selector: {{- include "ai-core.selector" $sel | nindent 4 }}
+  ports:
+    - { name: http, port: 8093, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels:
+    {{- include "ai-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mgmt
+spec:
+  {{- if not .Values.mgmt.autoscaling.enabled }}
+  replicas: {{ .Values.mgmt.replicas }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "ai-core.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ai-core.labels" . | nindent 8 }}
+        app.kubernetes.io/component: mgmt
+      annotations:
+        checksum/secret: {{ (lookup "v1" "Secret" .Release.Namespace (include "ai-core.secretName" .)).data | toJson | sha256sum | trunc 16 | quote }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "ai-core.selector" $sel | nindent 20 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: mgmt
+          image: {{ include "ai-core.image" (dict "root" . "name" .Values.mgmt.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8093 }
+          env:
+            {{- include "ai-core.mgmtEnv" . | nindent 12 }}
+          {{- include "ai-core.probes" . | nindent 10 }}
+          resources: {{- toYaml .Values.mgmt.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: home, mountPath: /home/app }
+            - { name: app-data, mountPath: /app/data }
+            - { name: registry-data, mountPath: /data/registry }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: home, emptyDir: {} }
+        - { name: app-data, emptyDir: {} }
+        - { name: registry-data, emptyDir: {} }
+{{- if .Values.mgmt.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "ai-core.svc" $sel }}
+  minReplicas: {{ .Values.mgmt.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.mgmt.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.mgmt.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if .Values.mgmt.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.mgmt.pdb.minAvailable }}
+  selector:
+    matchLabels: {{- include "ai-core.selector" $sel | nindent 6 }}
+{{- end }}

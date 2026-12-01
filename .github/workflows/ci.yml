@@ -113,6 +113,30 @@ jobs:
       - name: npm audit (runtime dependencies)
         run: npm audit --omit=dev --audit-level=high
 
+  helm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - run: helm lint deploy/helm/ai-core -f deploy/helm/ai-core/ci/prod-values.yaml
+      - name: Render every CI value set
+        run: |
+          for values in deploy/helm/ai-core/ci/*-values.yaml; do
+            echo "== $values"
+            helm template ci deploy/helm/ai-core -f "$values" > /dev/null
+          done
+      - name: Refuse unsafe combinations
+        run: |
+          ! helm template ci deploy/helm/ai-core --set secrets.create.CORE_API_KEYS=x
+          ! helm template ci deploy/helm/ai-core --set mgmt.migrations=hook
+      - name: Numbers render as integers (not 1.6e+07)
+        run: |
+          helm template ci deploy/helm/ai-core -f deploy/helm/ai-core/ci/prod-values.yaml > rendered.yaml
+          ! grep -E 'value: "[0-9.]+e\+[0-9]+"' rendered.yaml
+
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

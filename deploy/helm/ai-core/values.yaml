@@ -1,0 +1,176 @@
+# ai-core Helm values. See docs/ops/kubernetes.md.
+#
+# Postgres and Redis are not part of this chart: point the secret at managed services.
+# Several BFF replicas need OPS_STORE_BACKEND=postgres, JOB_QUEUE_BACKEND=redis and
+# CONTROLS_BACKEND=redis (the defaults below), with the Redis job worker enabled.
+
+image:
+  registry: ""            # e.g. registry.example.com/ai-core
+  tag: ""                 # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# development | production. production makes every process refuse unsafe settings at startup
+# (dev or short keys, CORS "*", missing or shared upstream key, default DB password).
+appEnv: production
+corsAllowOrigins: "https://console.example.com"
+logFormat: json
+logLevel: INFO
+
+secrets:
+  # Name of a Secret you manage (Vault, External Secrets, sealed-secrets...). Keys:
+  #   CORE_API_KEYS      client/service keys accepted by the BFF (comma-separated)
+  #   UPSTREAM_API_KEY   the only key gateway/face/vision/registry accept (BFF -> upstream)
+  #   OPS_DATABASE_URL   postgresql://user:password@host:5432/db
+  #   REDIS_URL          redis://host:6379/0 (when a Redis backend is selected)
+  # optional: JOB_WEBHOOK_SECRET, GOOGLE_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY,
+  #           REGISTRY_S3_ACCESS_KEY, REGISTRY_S3_SECRET_KEY
+  existingSecret: ""
+  # Development only: the chart creates the Secret from these values when existingSecret is empty.
+  create: {}
+
+mgmt:
+  replicas: 2
+  image: ai-core-mgmt
+  opsStoreBackend: postgres
+  jobQueueBackend: redis
+  controlsBackend: redis
+  # startup: each replica applies pending migrations under a Postgres advisory lock.
+  # hook: a pre-install/pre-upgrade Job runs them and replicas only check (needs existingSecret).
+  migrations: startup
+  tokenCostRules: ""
+  coreMaxBodyBytes: 16777216
+  webhookAllowedHosts: ""
+  env: {}
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+# Consumer of the Redis job queue (python -m app.jobs.worker). Only runs with jobQueueBackend=redis.
+worker:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+
+gateway:
+  enabled: true
+  replicas: 1
+  image: ai-core-gateway
+  port: 8088
+  env: {}
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+face:
+  enabled: true
+  replicas: 1
+  image: ai-core-face       # ai-core-face-gpu for CUDA
+  port: 8089
+  env:
+    FACE_ENGINE: mock       # insightface on GPU
+  gpu: 0                    # nvidia.com/gpu per pod
+  nodeSelector: {}
+  tolerations: []
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+
+vision:
+  enabled: true
+  replicas: 1
+  image: ai-core-vision     # ai-core-vision-gpu for CUDA
+  port: 8090
+  env:
+    VISION_ENGINE: mock     # ultralytics on GPU
+  gpu: 0
+  nodeSelector: {}
+  tolerations: []
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+
+registry:
+  enabled: true
+  replicas: 1               # fs backend: keep 1 (one volume). s3: may scale.
+  image: ai-core-registry
+  port: 8091
+  env:
+    REGISTRY_BACKEND: mock  # fs | s3 in production
+    TRAIN_BACKEND: stub
+  gpu: 0
+  nodeSelector: {}
+  tolerations: []
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+console:
+  enabled: true
+  replicas: 1
+  image: ai-core-console
+  port: 8092
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+persistence:
+  # Shared /models (registry materializes, vision reads). ReadWriteMany when they run on different nodes.
+  models:
+    enabled: false
+    size: 20Gi
+    storageClass: ""
+    accessMode: ReadWriteMany
+  # Registry blobs and train work (REGISTRY_BACKEND=fs). Use s3 to scale the registry.
+  registryData:
+    enabled: false
+    size: 50Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+
+networkPolicy:
+  enabled: true
+  # Who may reach the BFF and the console (an ingress controller, other namespaces...).
+  # Empty list = any pod in any namespace.
+  bffFrom: []
+  consoleFrom: []
+  # Prometheus scrape access to /metrics on every pod. Empty = no extra rule.
+  metricsFrom: []
+  #   - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  bff:
+    host: ai-core.example.com
+  console:
+    host: ai-core-console.example.com
+  tls: []
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     core_api_keys: str = "dev-key-change-me"
+    # development (default) | production. production refuses unsafe defaults at startup.
+    app_env: str = "development"
+    # Comma-separated browser origins. "*" (default) never sends credentials.
+    cors_allow_origins: str = "*"
     host: str = "0.0.0.0"
     port: int = 8093
 
@@ -43,6 +48,11 @@ class Settings(BaseSettings):
     default_rate_limit_per_min: int = 600
     default_token_quota: int = 1_000_000
     default_token_cost: int = 1
+    # JSON object {"/v1/core/<path prefix>": cost}. Longest prefix wins, else DEFAULT_TOKEN_COST.
+    # A caller's X-Token-Cost header or job "tokens" can raise the cost, never lower it.
+    token_cost_rules: str = ""
+    # Largest request body the /v1/core/* door reads (413 above it). Face/vision images are <= 15 MB.
+    core_max_body_bytes: int = 16 * 1024 * 1024
     breaker_failure_threshold: int = 5
     breaker_recovery_seconds: float = 30.0
     breaker_max_inflight: int = 8
@@ -54,6 +64,12 @@ class Settings(BaseSettings):
     job_train_executor: str = "registry"
     job_train_poll_seconds: float = 2.0
     job_webhook_timeout_seconds: float = 3.0
+    # Webhooks never reach private, loopback, link-local, or metadata addresses unless this is true (dev only).
+    job_webhook_allow_private: bool = False
+    # Optional comma-separated hosts. When set, webhook_url must be one of them or a subdomain.
+    job_webhook_allowed_hosts: str = ""
+    # When set, each delivery carries X-AI-Core-Timestamp and X-AI-Core-Signature (HMAC-SHA256).
+    job_webhook_secret: str = ""
     job_max_body_bytes: int = 5_000_000
     job_max_active_per_project: int = 4
     # memory (default, pytest) | fs | postgres. Postgres is this store, not a second directory.
@@ -88,6 +104,29 @@ class Settings(BaseSettings):
 
     def api_keys(self) -> set[str]:
         return {k.strip() for k in self.core_api_keys.split(",") if k.strip()}
+
+    def token_cost_table(self) -> dict[str, int]:
+        """Parsed TOKEN_COST_RULES. Raises ValueError on a bad rule so startup fails loudly."""
+        raw = (self.token_cost_rules or "").strip()
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("TOKEN_COST_RULES must be a JSON object") from exc
+        if not isinstance(data, dict):
+            raise ValueError("TOKEN_COST_RULES must be a JSON object")
+        table: dict[str, int] = {}
+        for prefix, cost in data.items():
+            if not isinstance(prefix, str) or not prefix.startswith("/v1/core/"):
+                raise ValueError("TOKEN_COST_RULES keys must start with /v1/core/")
+            if isinstance(cost, bool) or not isinstance(cost, int) or cost < 1:
+                raise ValueError(f"TOKEN_COST_RULES cost for {prefix} must be an integer >= 1")
+            table[prefix.rstrip("/") or prefix] = cost
+        return table
+
+    def webhook_hosts(self) -> list[str]:
+        return [h.strip().lower().rstrip(".") for h in self.job_webhook_allowed_hosts.split(",") if h.strip()]
 
     def outbound_key(self) -> str:
         if self.proxy_api_key.strip():

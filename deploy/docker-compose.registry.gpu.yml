@@ -15,7 +15,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.registry.gpu
     environment:
-      CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
+      CORE_API_KEYS: ${UPSTREAM_API_KEYS:-${CORE_API_KEYS:-dev-key-change-me}}
+      APP_ENV: ${APP_ENV:-development}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
       REGISTRY_BACKEND: ${REGISTRY_BACKEND:-fs}
       REGISTRY_DATA_DIR: ${REGISTRY_DATA_DIR:-/data/registry}
       REGISTRY_REQUIRE_STORE: ${REGISTRY_REQUIRE_STORE:-false}

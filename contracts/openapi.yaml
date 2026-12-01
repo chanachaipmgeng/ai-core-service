@@ -2304,10 +2304,19 @@ components:
         webhook_url:
           type: string
           format: uri
+          maxLength: 500
+          description: >-
+            http(s) only, no credentials. Private, loopback, link-local, and metadata addresses
+            are refused (400 at submit, checked again after DNS before delivery). Limited to
+            JOB_WEBHOOK_ALLOWED_HOSTS when set. Signed with X-AI-Core-Signature when
+            JOB_WEBHOOK_SECRET is set.
         tokens:
           type: integer
           minimum: 1
-          description: Token cost debited from the project quota. Defaults to 1.
+          description: >-
+            Token cost the caller declares. The BFF debits the larger of this and the route's
+            server-side cost (TOKEN_COST_RULES, else DEFAULT_TOKEN_COST, 1 by default), so a
+            caller can raise its debit but never lower it.
         project_id:
           type: string
           description: Optional. Must match the API key's project or the call is rejected.

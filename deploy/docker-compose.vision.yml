@@ -11,7 +11,9 @@ services:
     ports:
       - "8090:8090"
     environment:
-      CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
+      CORE_API_KEYS: ${UPSTREAM_API_KEYS:-${CORE_API_KEYS:-dev-key-change-me}}
+      APP_ENV: ${APP_ENV:-development}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
       VISION_ENGINE: ${VISION_ENGINE:-mock}
       VISION_DEVICE: ${VISION_DEVICE:-cpu}
       VISION_DEFAULT_MODEL: ${VISION_DEFAULT_MODEL:-yolov8n}

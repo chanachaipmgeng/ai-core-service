@@ -13,7 +13,8 @@ services:
       POSTGRES_PASSWORD: ${OPS_POSTGRES_PASSWORD:-ai_core}
       POSTGRES_DB: ${OPS_POSTGRES_DB:-ai_core}
     ports:
-      - "5432:5432"
+      # Host access for local tools only. The BFF uses the service name, not this port.
+      - "${OPS_POSTGRES_BIND:-127.0.0.1}:5432:5432"
     volumes:
       - mgmt_postgres:/var/lib/postgresql/data
     healthcheck:
@@ -33,6 +34,14 @@ services:
     environment:
       CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
       PROXY_API_KEY: ${PROXY_API_KEY:-}
+      APP_ENV: ${APP_ENV:-development}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
+      DEFAULT_TOKEN_COST: ${DEFAULT_TOKEN_COST:-1}
+      TOKEN_COST_RULES: ${TOKEN_COST_RULES:-}
+      CORE_MAX_BODY_BYTES: ${CORE_MAX_BODY_BYTES:-16777216}
+      JOB_WEBHOOK_ALLOW_PRIVATE: ${JOB_WEBHOOK_ALLOW_PRIVATE:-false}
+      JOB_WEBHOOK_ALLOWED_HOSTS: ${JOB_WEBHOOK_ALLOWED_HOSTS:-}
+      JOB_WEBHOOK_SECRET: ${JOB_WEBHOOK_SECRET:-}
       # In-process queue and limiter. Set both to redis (and REDIS_URL) together; do not add RabbitMQ.
       JOB_QUEUE_BACKEND: ${JOB_QUEUE_BACKEND:-memory}
       CONTROLS_BACKEND: ${CONTROLS_BACKEND:-memory}

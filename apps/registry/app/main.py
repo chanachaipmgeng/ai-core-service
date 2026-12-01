@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import datasets, health, history, models, train
+from app.core.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.registry.datasets import reset_dataset_stager
 from app.services.registry.history import reset_history_store
@@ -16,8 +17,20 @@ from app.services.registry.train import reset_train_store
 from app.services.registry.workers import reset_worker_reports
 
 
+def check_production(settings) -> None:
+    enforce_production(
+        production_problems(
+            app_env=settings.app_env,
+            api_keys=settings.api_keys(),
+            cors_allow_origins=settings.cors_allow_origins,
+        ),
+        "registry",
+    )
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    check_production(get_settings())
     reset_store_cache()
     reset_train_store()
     reset_dataset_stager()
@@ -41,10 +54,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    **cors_options(get_settings().cors_allow_origins),
 )
 
 app.include_router(health.router)

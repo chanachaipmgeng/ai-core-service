@@ -8,13 +8,26 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import detect, health
+from app.core.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.vision.queue import start_vision_gpu_workers, stop_vision_gpu_workers
 from app.services.vision.service import get_engine, reset_engine_cache
 
 
+def check_production(settings) -> None:
+    enforce_production(
+        production_problems(
+            app_env=settings.app_env,
+            api_keys=settings.api_keys(),
+            cors_allow_origins=settings.cors_allow_origins,
+        ),
+        "vision",
+    )
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    check_production(get_settings())
     settings = get_settings()
     reset_engine_cache()
     get_engine()  # eager construct (mock loads instantly)
@@ -36,10 +49,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    **cors_options(get_settings().cors_allow_origins),
 )
 
 app.include_router(health.router)

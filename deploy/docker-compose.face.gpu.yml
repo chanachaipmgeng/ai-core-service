@@ -19,7 +19,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.face.gpu
     environment:
-      CORE_API_KEYS: ${CORE_API_KEYS:-dev-key-change-me}
+      CORE_API_KEYS: ${UPSTREAM_API_KEYS:-${CORE_API_KEYS:-dev-key-change-me}}
+      APP_ENV: ${APP_ENV:-development}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
       FACE_ENGINE: ${FACE_ENGINE:-insightface}
       FACE_DEVICE: ${FACE_DEVICE:-cuda:0}
       FACE_MODEL_NAME: ${FACE_MODEL_NAME:-buffalo_l}

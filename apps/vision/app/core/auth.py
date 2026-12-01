@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
+from app.core.security import key_matches
 from app.core.settings import Settings, get_settings
 
 
@@ -26,7 +27,7 @@ async def require_api_key(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=error_body("misconfigured", "CORE_API_KEYS is empty", 503, request_id),
         )
-    if not x_api_key or x_api_key.strip() not in keys:
+    if not key_matches(x_api_key, keys):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=error_body("unauthorized", "Invalid or missing X-API-Key", 401, request_id),

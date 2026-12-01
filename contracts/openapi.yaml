@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.13.0
+  version: 0.14.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -2023,6 +2023,43 @@ paths:
           $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/mgmt/copy:
+    post:
+      tags: [mgmt]
+      summary: Copy media rows or RAG documents from one project to another
+      description: |
+        ADR-020. Service X-API-Key only; a project key gets 401 and still sees only its own
+        rows on /v1/core/* (another project's id is 404). The copy is new rows owned by
+        `toProjectId`: media rows point at the same `sha256` blob (no bytes copied), and RAG
+        documents get new `document_id` / `chunk_id` values with the same text and vectors.
+        The source is unchanged. Every id must exist in the source and the target must have
+        room, or nothing is copied. Media needs both projects in the ops store; RAG also
+        accepts env-key projects. One audit row is written on the target project.
+        A `datasetUri` is not project-owned (ADR-019), so it has nothing to copy.
+      operationId: copyBetweenProjects
+      servers:
+        - url: http://localhost:8093
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCopyRequest"
+      responses:
+        "201":
+          description: Copied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectCopyResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
   /v1/mgmt/media:
     get:
       tags: [mgmt]
@@ -3344,6 +3381,55 @@ components:
         createdAt:
           type: string
           format: date-time
+    ProjectCopyRequest:
+      type: object
+      required: [kind, fromProjectId, toProjectId, ids]
+      properties:
+        kind:
+          type: string
+          enum: [media, rag]
+        fromProjectId:
+          type: string
+        toProjectId:
+          type: string
+          description: Must differ from fromProjectId
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: imageId values (media) or document_id values (rag). Duplicates are ignored.
+          items:
+            type: string
+    ProjectCopyResult:
+      type: object
+      required: [kind, fromProjectId, toProjectId, copied, items]
+      properties:
+        kind:
+          type: string
+          enum: [media, rag]
+        fromProjectId:
+          type: string
+        toProjectId:
+          type: string
+        copied:
+          type: integer
+        items:
+          type: array
+          items:
+            type: object
+            required: [sourceId, id]
+            properties:
+              sourceId:
+                type: string
+              id:
+                type: string
+                description: New imageId or document_id in the target project
+              sha256:
+                type: string
+                description: media only; the shared blob
+              chunks:
+                type: integer
+                description: rag only
     DatasetInfo:
       allOf:
         - $ref: "#/components/schemas/DatasetStageResponse"

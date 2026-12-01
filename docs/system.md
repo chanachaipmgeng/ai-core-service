@@ -39,9 +39,9 @@ Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Tr
 
 `OPS_STORE_BACKEND=postgres` is the same ops store. Mgmt compose starts Postgres 16. Tables come from versioned SQL migrations in `apps/mgmt/app/ops/migrations` (ADR-018; `OPS_AUTO_MIGRATE=true` applies them at startup, `python -m app.ops.migrate up` applies them as a deploy step). No vector extension:
 
-`schema_migrations`, `projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF).
+`schema_migrations`, `projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF), `stream_sources`, `guardrail_evals`.
 
-On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations and guardrail eval results stay in the BFF process. In-flight count and the half-open probe reset on process start.
+On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations (`stream_sources`) and guardrail evals (`guardrail_evals`) are ops-store rows, so every BFF replica and the Redis worker see them (ADR-019). In-flight count and the half-open probe reset on process start.
 
 `memory` and `fs` keep the rate window, spent tokens, and circuit breaker in the process. `fs` writes the RAG index to `OPS_STORE_DIR/rag.json`.
 

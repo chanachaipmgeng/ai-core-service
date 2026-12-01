@@ -448,6 +448,71 @@ class PostgresOpsStore:
 
         return self._run(write)
 
+    def add_stream_source(self, row: dict) -> dict:
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO stream_sources (source_id, project_id, name, kind, url, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    row["source_id"],
+                    row["project_id"],
+                    row["name"],
+                    row["kind"],
+                    row["url"],
+                    parse_ts(row["created_at"]),
+                ),
+            )
+            return dict(row)
+
+        return self._run(write)
+
+    def get_stream_source(self, project_id: str, source_id: str) -> dict | None:
+        def read(conn):
+            found = conn.execute(
+                "SELECT * FROM stream_sources WHERE source_id = %s AND project_id = %s",
+                (source_id, project_id),
+            ).fetchone()
+            return _stream_row(found) if found else None
+
+        return self._run(read)
+
+    def list_stream_sources(self, project_id: str) -> list[dict]:
+        def read(conn):
+            rows = conn.execute(
+                "SELECT * FROM stream_sources WHERE project_id = %s ORDER BY created_at, source_id",
+                (project_id,),
+            ).fetchall()
+            return [_stream_row(row) for row in rows]
+
+        return self._run(read)
+
+    def put_guardrail_eval(self, project_id: str, model_key: str, version: str, record: dict) -> None:
+        def write(conn):
+            conn.execute(
+                """
+                INSERT INTO guardrail_evals (project_id, model_key, version, record, updated_at)
+                VALUES (%s, %s, %s, %s, NOW())
+                ON CONFLICT (project_id, model_key, version) DO UPDATE SET
+                    record = EXCLUDED.record,
+                    updated_at = NOW()
+                """,
+                (project_id, model_key, version, jsonb(record)),
+            )
+
+        self._run(write)
+
+    def get_guardrail_eval(self, project_id: str, model_key: str, version: str) -> dict | None:
+        def read(conn):
+            found = conn.execute(
+                "SELECT record FROM guardrail_evals WHERE project_id = %s AND model_key = %s AND version = %s",
+                (project_id, model_key, version),
+            ).fetchone()
+            return dict(found["record"]) if found else None
+
+        return self._run(read)
+
     def gpu_snapshot(self) -> dict:
         def read(conn):
             rows = conn.execute(
@@ -738,4 +803,15 @@ def _public_zero() -> dict:
         "tokens": _ZERO_USAGE["tokens"],
         "avgLatencyMs": 0,
         "errors": _ZERO_USAGE["errors"],
+    }
+
+
+def _stream_row(row) -> dict:
+    return {
+        "source_id": row["source_id"],
+        "project_id": row["project_id"],
+        "name": row["name"],
+        "kind": row["kind"],
+        "url": row["url"],
+        "created_at": isoformat_z(row["created_at"]),
     }

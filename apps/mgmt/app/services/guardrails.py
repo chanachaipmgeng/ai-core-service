@@ -8,10 +8,10 @@ model version. Other projects are unaffected.
 from __future__ import annotations
 
 import re
-import threading
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+
+from app.ops.binding import get_ops_store, reset_ops_store
 
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
 _PHONE = re.compile(
@@ -78,19 +78,14 @@ def evaluate_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-@dataclass
 class EvalStore:
-    _lock: threading.Lock = field(default_factory=threading.Lock)
-    _rows: dict[tuple[str, str, str], dict[str, Any]] = field(default_factory=dict)
+    """Eval results in the ops store, so the promote gate holds on every BFF replica."""
 
     def put(self, project_id: str, model_key: str, version: str, record: dict[str, Any]) -> None:
-        with self._lock:
-            self._rows[(project_id, model_key, version)] = dict(record)
+        get_ops_store().put_guardrail_eval(project_id, model_key, version, dict(record))
 
     def get(self, project_id: str, model_key: str, version: str) -> dict[str, Any] | None:
-        with self._lock:
-            row = self._rows.get((project_id, model_key, version))
-            return dict(row) if row else None
+        return get_ops_store().get_guardrail_eval(project_id, model_key, version)
 
     def block_message(self, project_id: str, model_key: str, version: str) -> str | None:
         row = self.get(project_id, model_key, version)
@@ -110,8 +105,8 @@ def get_eval_store() -> EvalStore:
 
 
 def reset_eval_store() -> None:
-    global _store
-    _store = EvalStore()
+    """Tests: drop the bound ops store so the next call starts empty."""
+    reset_ops_store()
 
 
 async def promote_block_message(process: str, path: str, request) -> str | None:

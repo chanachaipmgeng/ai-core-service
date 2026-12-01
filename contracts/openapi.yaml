@@ -23,7 +23,7 @@ info:
     memory and fs keep the rate window, spent tokens, and circuit breaker in the process.
     The RAG index uses that same backend (process memory, OPS_STORE_DIR/rag.json, or rag_documents
     and rag_chunks). Embeddings are JSON and cosine runs in the BFF. No vector extension and no GraphRAG.
-    Stream registrations and guardrail evals stay in memory.
+    Stream registrations and guardrail evals use that same backend.
     GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. Postgres keeps the last report.
     OCR reads UTF-8 text, a digital PDF text layer (pypdf), scanned PDF pages
     (pypdfium2 raster plus RapidOCR, CPU), and PNG/JPEG pixels (RapidOCR, CPU).

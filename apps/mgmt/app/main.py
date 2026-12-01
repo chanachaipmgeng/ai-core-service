@@ -39,6 +39,7 @@ from app.jobs.queue import build_queue
 from app.jobs.worker import run_worker
 from app.ops.identity import required_scope, resolve_caller, submitted_job_type
 from app.ops.artifacts import build_artifact_store
+from app.ops.binding import bind_ops_store
 from app.ops.preview import clip_bytes, error_text, input_preview, materialize
 from app.ops.store import OpsStoreSurface, build_ops_store
 from app.services.ocr_engine import require_image_ocr
@@ -97,6 +98,7 @@ async def lifespan(app: FastAPI):
         store.apply_policies(keys)
         app.state.keys = keys
         app.state.ops = store
+        bind_ops_store(store)
         bind_rag_store(build_rag_store(settings))
         app.state.artifacts = build_artifact_store(settings)
         app.state.controls = build_controls(settings, keys, store)
@@ -121,6 +123,7 @@ async def lifespan(app: FastAPI):
             if callable(close):
                 close()
         reset_rag_store()
+        bind_ops_store(None)
         await close_http_client()
 
 

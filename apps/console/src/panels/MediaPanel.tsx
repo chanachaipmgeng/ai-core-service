@@ -6,6 +6,7 @@ import {
   type MediaKind,
   type MediaList,
 } from "../services/media";
+import { CopyToProject } from "../components/CopyToProject";
 import { explain, mgmtBlob, mgmtJson, type ProjectRow } from "../services/ops";
 import { useActiveProjectId, usePanelProject } from "../shell/ActiveProject";
 import { fillPanelProject } from "../shell/panelProject";
@@ -239,6 +240,14 @@ export function MediaPanel() {
                       <td>
                         <strong>{image.label || image.filename}</strong>
                         <div className="meta">{image.storageUri}</div>
+                        <CopyToProject
+                          settings={settings}
+                          kind="media"
+                          fromProjectId={image.projectId}
+                          id={image.imageId}
+                          projects={projects}
+                          label={image.label || image.filename}
+                        />
                       </td>
                       <td>{image.bytes}</td>
                       <td>

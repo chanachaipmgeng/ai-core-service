@@ -109,6 +109,16 @@ class DatasetStageResponse(BaseModel):
     createdAt: str | None = None
 
 
+class DatasetInfo(DatasetStageResponse):
+    """Staged dataset with its annotate round-trip state (ADR-019)."""
+
+    revision: int = 1
+    updatedAt: str | None = None
+    source: str = "stage"
+    files: int | None = None
+    editorUrl: str | None = None
+
+
 class TrainJobCreateRequest(BaseModel):
     modelKey: str | None = None
     baseVersion: str | None = None

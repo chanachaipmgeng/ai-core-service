@@ -12,8 +12,8 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/vision` | FastAPI process (YOLO detect / batch / models) on **:8090** |
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
-| `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, OCR, RAG, stream status, guardrails, inference adapters, per-project limits, projects/keys/usage/audit, dataset/gallery images). No extra public port |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.12.0) |
+| `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, OCR, RAG, stream status, guardrails, inference adapters, per-project limits, projects/keys/usage/audit, dataset/gallery images, cross-project copy). No extra public port |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.14.0) |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
 | `deploy/` | Dockerfiles + compose; Helm chart in `deploy/helm/ai-core` (`docs/ops/kubernetes.md`) |
@@ -36,12 +36,16 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 - One-shot NVIDIA bring-up: `docs/ops/oneshot-runtime.md`
 - Ready-model loop: activate/deploy materializes into `REGISTRY_MATERIALIZE_DIR`
   (shared `/models`); `POST /v1/models/{key}/rollback` restores the previous
-  production artifact and reloads vision; `POST /v1/datasets/stage`; console
+  production artifact and reloads vision; `POST /v1/datasets/stage`; annotate round trip
+  `GET /v1/datasets/{id}/export` → external editor → `POST /v1/datasets/{id}/import` keeps the same
+  `datasetUri` (ADR-019; no editor, history, or RBAC in core); console
   Promote & smoke and Rollback. Ops playground history is `POST /v1/ops/history`
   (comparison log, not a tenant CMS). Train lab reads `/v1/train/workers`
   (GPU fields stay empty until a worker reports). Ops dataset and face-gallery
   images are project-scoped artifacts (`/v1/mgmt/media`), not GraphRAG and not
   the product gallery source of truth. The Face lab list stays in the browser.
+  `POST /v1/mgmt/copy` (service key) copies media rows (same sha256) or RAG documents to another
+  project (ADR-020); a project key still sees only its own rows
 - Triton in core remains stub-only (ADR-008). The BFF adapter may probe a configured URL and still reports `live: false` (ADR-014). Do not route vision or face detect through it
 - OCR, RAG, stream registration, and guardrails are BFF routes under `/v1/core/*` (ADR-014, ADR-015, ADR-016). They are not new processes. OCR reads text, a PDF text layer, scanned PDF pages (pypdfium2 + RapidOCR, CPU), and PNG/JPEG pixels. RAG is a per-project index on the ops-store backend, not GraphRAG. Stream does not ingest CCTV. GPU cutover settings are `TRITON_URL`, `VLLM_URL`, `TGI_URL`, and `LLM_MODEL_ID`. Triton `live` stays false. Chat stays 503 until the vLLM or TGI URL answers
 - Security baseline (`docs/ops/security-baseline.md`): `APP_ENV=production` refuses dev keys, short keys,

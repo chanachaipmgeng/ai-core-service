@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CopyCode } from "../components/CopyCode";
+import { CopyToProject } from "../components/CopyToProject";
 import { CoreJobView } from "../components/CoreJobView";
 import { PageHeader } from "../components/PageHeader";
 import {
@@ -16,7 +17,7 @@ import {
   type RagDocument,
   type RagQueryResult,
 } from "../services/core";
-import { explain, mgmtJson } from "../services/ops";
+import { explain, mgmtJson, type ProjectRow } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
 import { PanelProjectField } from "../shell/PanelProjectField";
 import { useSettings } from "../state/SettingsContext";
@@ -41,6 +42,9 @@ export function RagPanel() {
   const [job, setJob] = useState<CoreJob | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // Copy targets come from /v1/mgmt/projects, which only a service key can read.
+  // With a project key this stays empty and the copy control is hidden.
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
 
   const load = useCallback(async () => {
     const body = await mgmtJson<{ project_id: string; index: string; documents: RagDocument[] }>(
@@ -55,6 +59,12 @@ export function RagPanel() {
   useEffect(() => {
     void load().catch((error) => setErr(explain(error)));
   }, [load]);
+
+  useEffect(() => {
+    mgmtJson<{ items: ProjectRow[] }>(settings, "/v1/mgmt/projects")
+      .then((body) => setProjects(body.items || []))
+      .catch(() => setProjects([]));
+  }, [settings]);
 
   const ingest = useMemo(() => {
     try {
@@ -258,6 +268,14 @@ export function RagPanel() {
                     <button className="btn secondary" type="button" disabled={busy} onClick={() => void remove(row.document_id)}>
                       Delete
                     </button>
+                    <CopyToProject
+                      settings={settings}
+                      kind="rag"
+                      fromProjectId={projectId}
+                      id={row.document_id}
+                      projects={projects}
+                      label={row.title || row.document_id}
+                    />
                   </td>
                 </tr>
               ))}

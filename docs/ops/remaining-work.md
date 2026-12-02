@@ -3,8 +3,8 @@
 สำหรับเครื่องโลคัล `d:\Project\AI\ai-core-service` หลังดึง `main` ล่าสุด  
 For local work on `d:\Project\AI\ai-core-service` after pulling latest `main`.
 
-ตรวจกับโค้ดบน `main` (OpenAPI 0.12.0). รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี  
-Checked against the code on `main` (OpenAPI 0.12.0). The items below are what the code still lacks.
+ตรวจกับโค้ดบน `main` (OpenAPI 0.14.0). รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี  
+Checked against the code on `main` (OpenAPI 0.14.0). The items below are what the code still lacks.
 
 ภาพของระบบที่รันอยู่: [`docs/system.md`](../system.md)  
 What is running now: [`docs/system.md`](../system.md).
@@ -20,6 +20,8 @@ Order: items 1–3 run on CPU. Items 4–7 need an NVIDIA machine.
 - RAG ที่อยู่รอดหลังรีสตาร์ท เมื่อ `OPS_STORE_BACKEND` เป็น `fs` หรือ `postgres` (`rag_documents`, `rag_chunks`, embedding เป็น JSON)
 - หน้าจอ console: Jobs, OCR, RAG, Streams, Guardrails, Adapters
 - ชื่อตัดไป GPU ที่รอค่าอยู่แล้ว: `TRITON_URL`, `VLLM_URL`, `TGI_URL`, `LLM_MODEL_ID`
+- ทางไปกลับตัวแก้ป้ายภายนอก (ข้อ 1): `GET /v1/datasets/{id}/export`, `POST /v1/datasets/{id}/import`, `datasetUri` เดิม (ADR-019) / annotate round trip, same `datasetUri`
+- งานข้ามโปรเจกต์ (ข้อ 2): `POST /v1/mgmt/copy` คัดลอก media และเอกสาร RAG ด้วยกุญแจบริการ (ADR-020) / cross-project copy of media and RAG documents
 
 ## ไม่อยู่ในแผนนี้ / Not in this plan
 
@@ -39,23 +41,15 @@ Stream registration stays `ingest=false` until item 3. Opening a URL is not a ca
 
 ### 1. ตัวแก้ป้ายภายนอก / External annotate editor
 
-**ทำอะไร / What to build.** ทางไปกลับไปยังตัวแก้ป้ายภายนอก (เช่น CVAT หรือ Label Studio): ส่งชุดข้อมูลที่ stage แล้วออกไป และรับ zip ที่ติดป้ายกลับมาเป็น `datasetUri` เส้นเดิม ไม่สร้างตัวแก้ป้ายใน core และไม่ทำคลังเวอร์ชันหรือ RBAC
+**เสร็จแล้ว / Done** (ADR-019). ส่งออก zip ของชุดข้อมูลที่ stage แล้ว ติดป้ายใน CVAT หรือ Label Studio แล้วนำ zip กลับมาเป็น `datasetUri` เดิม หน้า Train มีการ์ด "Annotate round trip"
 
-A round trip to an external editor (CVAT or Label Studio): send a staged dataset out, and accept the labeled zip back as the same `datasetUri`. Do not build an editor, a version CMS, or RBAC inside core.
-
-**ที่ไหน / Where.** `apps/registry/app/services/registry/datasets.py` (`POST /v1/datasets/stage` รับ zip อยู่แล้ว), `apps/registry/app/api/v1/datasets.py`, หน้า Train และ Datasets ใน `apps/console/src/panels/TrainPanel.tsx` และ `MediaPanel.tsx`. หน้า Train บอกอยู่แล้วว่าไม่มีตัวแก้ป้าย
-
-**ค่าที่รออยู่ / Config already waiting.** `DATASET_STAGE_DIR`, `REGISTRY_DATA_DIR`, `REGISTRY_BACKEND=mock|fs|s3`. ยังไม่มี URL ของตัวแก้ป้ายใน `.env.example`
+Export a staged dataset as a zip, label it in CVAT or Label Studio, and import the zip back under the same `datasetUri`. The Train page has an "Annotate round trip" card. Not done: pushing to the editor's API directly (needs editor credentials and per-editor format mapping).
 
 ### 2. งานข้ามโปรเจกต์ / Cross-project workflows
 
-**ทำอะไร / What to build.** งานหนึ่งบน BFF ที่กุญแจบริการ (`/v1/mgmt/*`) สั่งได้: คัดลอกแถวสื่อ, `datasetUri`, หรือเอกสาร RAG จาก `project_id` หนึ่งไปอีก `project_id` ที่ผู้ใช้ระบุ กุญแจของโปรเจกต์ยังเห็นเฉพาะของตัวเอง (โปรเจกต์อื่นได้ 404) ไม่ใส่ SSO
+**เสร็จแล้ว / Done** (ADR-020). `POST /v1/mgmt/copy` ด้วยกุญแจบริการ คัดลอกแถว media (ชี้ sha256 เดิม) หรือเอกสาร RAG ไปอีก `project_id` กุญแจของโปรเจกต์ยังเห็นเฉพาะของตัวเอง หน้า Datasets และ RAG มีปุ่ม "Copy to…"
 
-One BFF workflow the service key can run: copy a media row, a `datasetUri`, or a RAG document from one `project_id` to another the operator names. A project key still sees only its own rows (another project is 404). No SSO.
-
-**ที่ไหน / Where.** `apps/mgmt/app/api/v1/ops.py`, `apps/mgmt/app/api/v1/media.py`, `apps/mgmt/app/services/rag_store.py`. วันนี้ทุกแถวกรองด้วย `project_id` และไม่มีเส้นทางคัดลอก
-
-**ค่าที่รออยู่ / Config already waiting.** ไม่มีแฟล็กข้ามโปรเจกต์ กุญแจบริการคือ `CORE_API_KEYS` / `X-API-Key` บน `/v1/mgmt/*`. ที่เก็บคือ `OPS_STORE_BACKEND`. ไบต์ไฟล์อยู่ที่ `blobs/{sha256}` ผ่าน `REGISTRY_BACKEND` อยู่แล้ว การคัดลอกเมทาดาทาชี้ sha256 เดิมได้
+`POST /v1/mgmt/copy` with the service key copies media rows (same sha256 blob) or RAG documents into another `project_id`. A project key still sees only its own rows. Not copied: `datasetUri`, because a staged dataset is not owned by a project (ADR-019).
 
 ### 3. รับสตรีม RTSP, WebRTC, และ CCTV จริง / Live RTSP, WebRTC, and CCTV ingest
 

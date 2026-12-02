@@ -275,6 +275,11 @@ select {
   font-family: var(--mono);
 }
 
+/* Long storage URIs and ids wrap inside narrow cards instead of widening the table. */
+.ops-table .meta {
+  overflow-wrap: anywhere;
+}
+
 .pre {
   font-family: var(--mono);
   font-size: 0.74rem;

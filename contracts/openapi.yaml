@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.12.0
+  version: 0.14.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -822,7 +822,7 @@ paths:
     post:
       tags: [datasets]
       summary: Stage a zip or YOLO file tree → datasetUri for train jobs
-      description: Thin helper only — no annotate / RBAC / version CMS.
+      description: Thin helper only — no editor, RBAC, or version CMS. The annotate round trip is /v1/datasets/{datasetId}/export and /import (ADR-019).
       operationId: stageDataset
       servers:
         - url: http://localhost:8091
@@ -855,6 +855,105 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "400":
+          $ref: "#/components/responses/Error"
+  /v1/datasets/{datasetId}:
+    get:
+      tags: [datasets]
+      summary: Staged dataset metadata and annotate round-trip state
+      description: |
+        ADR-019. `revision` starts at 1 and goes up by one on each import. `editorUrl` is
+        `ANNOTATE_EDITOR_URL` (http/https only) and is a link; core never calls the editor.
+      operationId: getDataset
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - $ref: "#/components/parameters/DatasetId"
+      responses:
+        "200":
+          description: Dataset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetInfo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/datasets/{datasetId}/export:
+    get:
+      tags: [datasets]
+      summary: Download the staged data tree as a zip for an external annotate editor
+      description: |
+        Zip of the tree the `datasetUri` points at, with paths relative to it. Import it into
+        CVAT or Label Studio, label, export YOLO, and send that zip to `/import`. 409 when the
+        dataset was staged as one raw file (no tree).
+      operationId: exportDataset
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - $ref: "#/components/parameters/DatasetId"
+      responses:
+        "200":
+          description: Zip archive (`dataset-{datasetId}-r{revision}.zip`)
+          headers:
+            X-Dataset-Revision:
+              description: Revision in this zip. Send it back as `expectedRevision`.
+              schema:
+                type: integer
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /v1/datasets/{datasetId}/import:
+    post:
+      tags: [datasets]
+      summary: Replace the staged tree with a labeled zip; datasetUri does not change
+      description: |
+        The zip replaces the whole tree (files missing from it are removed) and `revision` goes
+        up by one. No history is kept. `expectedRevision` makes a stale import 409 instead of
+        overwriting. Unpacked size is capped by `DATASET_MAX_EXTRACT_BYTES`; through the BFF the
+        body is also capped by `CORE_MAX_BODY_BYTES`.
+      operationId: importDataset
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - $ref: "#/components/parameters/DatasetId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Labeled zip exported from the editor
+                expectedRevision:
+                  type: integer
+                  description: Revision the labels were made from (`X-Dataset-Revision` of the export)
+      responses:
+        "200":
+          description: Dataset after import
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetInfo"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
   /v1/train/jobs:
     get:
@@ -2029,6 +2128,43 @@ paths:
           $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/mgmt/copy:
+    post:
+      tags: [mgmt]
+      summary: Copy media rows or RAG documents from one project to another
+      description: |
+        ADR-020. Service X-API-Key only; a project key gets 401 and still sees only its own
+        rows on /v1/core/* (another project's id is 404). The copy is new rows owned by
+        `toProjectId`: media rows point at the same `sha256` blob (no bytes copied), and RAG
+        documents get new `document_id` / `chunk_id` values with the same text and vectors.
+        The source is unchanged. Every id must exist in the source and the target must have
+        room, or nothing is copied. Media needs both projects in the ops store; RAG also
+        accepts env-key projects. One audit row is written on the target project.
+        A `datasetUri` is not project-owned (ADR-019), so it has nothing to copy.
+      operationId: copyBetweenProjects
+      servers:
+        - url: http://localhost:8093
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCopyRequest"
+      responses:
+        "201":
+          description: Copied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectCopyResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
   /v1/mgmt/media:
     get:
       tags: [mgmt]
@@ -2232,6 +2368,14 @@ components:
       required: true
       schema:
         type: string
+    DatasetId:
+      name: datasetId
+      in: path
+      required: true
+      description: 12 lowercase hex characters from POST /v1/datasets/stage
+      schema:
+        type: string
+        pattern: "^[0-9a-f]{12}$"
   responses:
     Unauthorized:
       description: Missing or invalid API key
@@ -3365,6 +3509,77 @@ components:
         createdAt:
           type: string
           format: date-time
+    ProjectCopyRequest:
+      type: object
+      required: [kind, fromProjectId, toProjectId, ids]
+      properties:
+        kind:
+          type: string
+          enum: [media, rag]
+        fromProjectId:
+          type: string
+        toProjectId:
+          type: string
+          description: Must differ from fromProjectId
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: imageId values (media) or document_id values (rag). Duplicates are ignored.
+          items:
+            type: string
+    ProjectCopyResult:
+      type: object
+      required: [kind, fromProjectId, toProjectId, copied, items]
+      properties:
+        kind:
+          type: string
+          enum: [media, rag]
+        fromProjectId:
+          type: string
+        toProjectId:
+          type: string
+        copied:
+          type: integer
+        items:
+          type: array
+          items:
+            type: object
+            required: [sourceId, id]
+            properties:
+              sourceId:
+                type: string
+              id:
+                type: string
+                description: New imageId or document_id in the target project
+              sha256:
+                type: string
+                description: media only; the shared blob
+              chunks:
+                type: integer
+                description: rag only
+    DatasetInfo:
+      allOf:
+        - $ref: "#/components/schemas/DatasetStageResponse"
+        - type: object
+          required: [revision, source]
+          properties:
+            revision:
+              type: integer
+              minimum: 1
+            updatedAt:
+              type: string
+              format: date-time
+            source:
+              type: string
+              enum: [stage, import]
+            files:
+              type: integer
+              nullable: true
+            editorUrl:
+              type: string
+              nullable: true
+              description: ANNOTATE_EDITOR_URL, when set to an http(s) URL
     TrainJobCreateRequest:
       type: object
       properties:

@@ -7,12 +7,17 @@ import {
   JOB_TYPE_NOTES,
   JOB_WATCH_STORAGE_KEY,
   SURFACE_NOTES,
+  attemptsLabel,
+  canRetryJob,
   coreJobBody,
   followJob,
+  idempotencyHeaders,
+  newIdempotencyKey,
   readWatchedJobIds,
   rememberJobId,
   type CoreJob,
   type CoreJobType,
+  type DeadLetterList,
 } from "../services/core";
 import { explain, mgmtJson } from "../services/ops";
 import { snippetOrigin, type SnippetCall } from "../services/snippets";
@@ -33,6 +38,9 @@ export function JobsPanel() {
   const [jobType, setJobType] = useState<CoreJobType>("ocr");
   const [payload, setPayload] = useState("{\n  \n}");
   const [webhook, setWebhook] = useState("");
+  const [idemKey, setIdemKey] = useState(() => newIdempotencyKey());
+  const [dead, setDead] = useState<CoreJob[] | null>(null);
+  const [deadErr, setDeadErr] = useState("");
   const [lookup, setLookup] = useState("");
   const [ids, setIds] = useState<string[]>(loadIds);
   const [jobs, setJobs] = useState<Record<string, CoreJob>>({});
@@ -92,10 +100,13 @@ export function JobsPanel() {
     setErr("");
     try {
       const created = coreJobBody(jobType, payload, webhook);
+      // Same key on a re-click (network blip, double submit) returns the original job.
       const accepted = await mgmtJson<CoreJob>(settings, "/v1/core/jobs", {
         method: "POST",
         body: JSON.stringify(created),
+        headers: idempotencyHeaders(idemKey),
       });
+      setIdemKey(newIdempotencyKey());
       track(accepted.job_id);
       setJobs((current) => ({ ...current, [accepted.job_id]: accepted }));
       await followJob(refreshOne, accepted.job_id, (row) => {
@@ -105,6 +116,36 @@ export function JobsPanel() {
       setErr(explain(error));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function retrySelected() {
+    if (!selected) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const queued = await mgmtJson<CoreJob>(settings, `/v1/core/jobs/${encodeURIComponent(selected)}/retry`, {
+        method: "POST",
+      });
+      setJobs((current) => ({ ...current, [queued.job_id]: queued }));
+      await followJob(refreshOne, queued.job_id, (row) => {
+        setJobs((current) => ({ ...current, [row.job_id]: row }));
+      });
+    } catch (error) {
+      setErr(explain(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadDeadLetter() {
+    setDeadErr("");
+    try {
+      const listed = await mgmtJson<DeadLetterList>(settings, "/v1/mgmt/jobs/dead-letter?limit=50");
+      setDead(listed.jobs);
+    } catch (error) {
+      setDead(null);
+      setDeadErr(`${explain(error)} (needs a CORE_API_KEYS service key)`);
     }
   }
 
@@ -178,6 +219,14 @@ export function JobsPanel() {
               onChange={(event) => setWebhook(event.target.value)}
             />
           </div>
+          <div className="field">
+            <label htmlFor="job-idem">Idempotency-Key</label>
+            <input id="job-idem" value={idemKey} onChange={(event) => setIdemKey(event.target.value)} />
+            <p className="hint">
+              Resending with this key returns the same job instead of a second one. A new key is made after each
+              accepted job. Clear it to send none.
+            </p>
+          </div>
           <button className="btn" type="button" disabled={busy} onClick={() => void submit()}>
             {busy ? "Working…" : "Enqueue"}
           </button>
@@ -199,6 +248,7 @@ export function JobsPanel() {
                   <th>Job</th>
                   <th>Type</th>
                   <th>Status</th>
+                  <th>Attempts</th>
                 </tr>
               </thead>
               <tbody>
@@ -210,7 +260,11 @@ export function JobsPanel() {
                         <code>{id.slice(0, 8)}</code>
                       </td>
                       <td>{row?.type || "…"}</td>
-                      <td>{row?.status || "…"}</td>
+                      <td>
+                        {row?.status || "…"}{" "}
+                        {row?.dead_letter ? <span className="pill bad">dead letter</span> : null}
+                      </td>
+                      <td>{row ? attemptsLabel(row) : ""}</td>
                     </tr>
                   );
                 })}
@@ -222,6 +276,53 @@ export function JobsPanel() {
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2>Result</h2>
         <CoreJobView job={current} />
+        {canRetryJob(current) ? (
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => void retrySelected()}>
+            Retry with a fresh attempt budget
+          </button>
+        ) : null}
+      </div>
+      <div className="card" style={{ marginTop: "1rem" }}>
+        <h2>Dead letter</h2>
+        <p className="hint">Jobs that failed after every retry, across projects. GET /v1/mgmt/jobs/dead-letter.</p>
+        <button className="btn secondary" type="button" onClick={() => void loadDeadLetter()}>
+          Load dead letters
+        </button>
+        {deadErr ? <p className="error">{deadErr}</p> : null}
+        {dead && dead.length === 0 ? <p className="hint">None.</p> : null}
+        {dead && dead.length > 0 ? (
+          <table className="ops-table">
+            <thead>
+              <tr>
+                <th>Job</th>
+                <th>Project</th>
+                <th>Type</th>
+                <th>Attempts</th>
+                <th>Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dead.map((row) => (
+                <tr
+                  key={row.job_id}
+                  onClick={() => {
+                    track(row.job_id);
+                    setJobs((current) => ({ ...current, [row.job_id]: row }));
+                  }}
+                  style={{ cursor: "pointer" }}
+                >
+                  <td>
+                    <code>{row.job_id.slice(0, 8)}</code>
+                  </td>
+                  <td>{row.project_id}</td>
+                  <td>{row.type}</td>
+                  <td>{attemptsLabel(row)}</td>
+                  <td>{(row.error || "").slice(0, 80)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
       </div>
       <CopyCode hint="The sample is the JSON currently in the form, sent to the management BFF." calls={calls} />
     </>

@@ -1,15 +1,15 @@
 fastapi==0.165.0
-uvicorn[standard]==0.54.0
+uvicorn[standard]==0.55.0
 httpx==0.29.0
 psycopg[binary]==3.3.9
 # JOB_QUEUE_BACKEND=redis / CONTROLS_BACKEND=redis (the Helm chart default for several replicas).
-redis==5.2.1
-pydantic==2.13.5
+redis==8.2.0
+pydantic==2.14.4
 pydantic-settings==2.16.3
-pytest==9.1.1
+pytest==9.2.0
 pytest-asyncio==1.5.0
 python-multipart==0.0.34
-pypdf==6.21.4
+pypdf==7.2.0
 # CPU page rasterizer for scanned PDFs. The wheel bundles PDFium. No GPU, no poppler.
 pypdfium2==5.15.2
 # CPU PNG/JPEG OCR. ONNX models ship in the wheel. No GPU.

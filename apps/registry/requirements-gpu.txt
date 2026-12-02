@@ -1,6 +1,6 @@
 # GPU train + S3 stack for deploy/Dockerfile.registry.gpu
 # Install torch from the CUDA index in the Dockerfile (not from PyPI CPU wheels).
-numpy>=1.26.0
-opencv-python-headless>=4.10.0
-ultralytics>=8.3.0
-boto3>=1.35.0
+numpy>=2.5.5
+opencv-python-headless>=5.1.0.95
+ultralytics>=8.4.220
+boto3>=1.44.13

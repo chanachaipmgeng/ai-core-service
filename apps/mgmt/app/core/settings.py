@@ -96,7 +96,7 @@ class Settings(BaseSettings):
     rag_embed_backend: str = "hash"
     # json (default): embeddings are JSON and cosine runs in the BFF over the project's chunks.
     # pgvector: OPS_STORE_BACKEND=postgres with the vector extension; Postgres returns the nearest
-    # candidates and the BFF reranks only those (ADR-020).
+    # candidates and the BFF reranks only those (ADR-022).
     rag_vector_backend: str = "json"
     rag_max_chunks_per_project: int = 2000
     rag_chunk_size: int = 480

@@ -1,4 +1,4 @@
-# ADR-019 — Stream sources and guardrail evals in the ops store
+# ADR-021 — Stream sources and guardrail evals in the ops store
 
 ## Status
 

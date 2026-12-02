@@ -1,4 +1,4 @@
-# ADR-020 — Optional pgvector retrieval for the RAG index
+# ADR-022 — Optional pgvector retrieval for the RAG index
 
 ## Status
 

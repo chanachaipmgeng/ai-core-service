@@ -1,4 +1,4 @@
-"""RAG on pgvector (ADR-020). Needs a Postgres with the vector extension available.
+"""RAG on pgvector (ADR-022). Needs a Postgres with the vector extension available.
 
 Each test gets its own database, so the extension never leaks into the shared test database
 (test_ops_postgres.py checks that the default JSON backend does not install it).

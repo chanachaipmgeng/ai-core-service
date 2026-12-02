@@ -19,7 +19,7 @@ Postgres and Redis are not in the chart. Use managed services.
 The defaults are the multi-replica settings:
 
 - `OPS_STORE_BACKEND=postgres`: projects, keys, usage, audit, media metadata, RAG index, stream
-  sources, guardrail evals (ADR-019)
+  sources, guardrail evals (ADR-021)
 - `JOB_QUEUE_BACKEND=redis` + the `worker` Deployment: any replica accepts a job, the worker runs it
 - `CONTROLS_BACKEND=redis`: one rate window, quota and circuit breaker across replicas
 
@@ -81,7 +81,7 @@ persistence: { models: { enabled: true } }   # ReadWriteMany: registry writes, v
 
 `mgmt.ragVectorBackend=pgvector` needs the `vector` extension available on the database (most
 managed Postgres offer it; the migration runs `CREATE EXTENSION IF NOT EXISTS vector`, which needs
-the privilege to do so). See ADR-020.
+the privilege to do so). See ADR-022.
 
 ## Migrations
 

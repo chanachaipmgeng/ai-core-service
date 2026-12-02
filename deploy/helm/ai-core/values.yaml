@@ -38,7 +38,7 @@ mgmt:
   # startup: each replica applies pending migrations under a Postgres advisory lock.
   # hook: a pre-install/pre-upgrade Job runs them and replicas only check (needs existingSecret).
   migrations: startup
-  # json | pgvector (needs the vector extension on the database; ADR-020)
+  # json | pgvector (needs the vector extension on the database; ADR-022)
   ragVectorBackend: json
   tokenCostRules: ""
   coreMaxBodyBytes: 16777216

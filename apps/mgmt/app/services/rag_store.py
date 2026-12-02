@@ -231,7 +231,7 @@ class FsRagStore:
 
 
 class PostgresRagStore:
-    """Rows in the ops database. Embeddings are JSON, plus a ``vector`` column with pgvector (ADR-020).
+    """Rows in the ops database. Embeddings are JSON, plus a ``vector`` column with pgvector (ADR-022).
 
     With ``vector=True`` the nearest candidates come from Postgres (``<=>`` cosine distance inside
     one project, engine and size); otherwise every comparable chunk is read and ranked in the BFF.

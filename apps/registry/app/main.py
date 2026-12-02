@@ -16,6 +16,7 @@ from ai_core_common.observability import (
     metrics_response,
 )
 from ai_core_common.errors import install_error_envelope
+from ai_core_common.tracing import fastapi_kwargs, setup_tracing
 from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.registry.datasets import reset_dataset_stager
@@ -59,7 +60,9 @@ app = FastAPI(
     version="0.7.0",
     description="Shared model-registry + rollback + train worker status + ops history + vision materialize",
     lifespan=lifespan,
+    **fastapi_kwargs(),
 )
+setup_tracing(app, "registry")
 
 app.add_middleware(
     CORSMiddleware,

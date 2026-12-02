@@ -17,6 +17,7 @@ from ai_core_common.observability import (
     metrics_response,
 )
 from ai_core_common.errors import install_error_envelope
+from ai_core_common.tracing import fastapi_kwargs, setup_tracing
 from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 
@@ -45,7 +46,9 @@ app = FastAPI(
     version="0.1.0",
     description="Shared Phase 1 AI gateway: llm-gateway, tts-stt, embedding-service",
     lifespan=lifespan,
+    **fastapi_kwargs(),
 )
+setup_tracing(app, "gateway")
 
 app.add_middleware(
     CORSMiddleware,

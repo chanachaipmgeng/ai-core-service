@@ -16,6 +16,7 @@ from ai_core_common.observability import (
     metrics_response,
 )
 from ai_core_common.errors import install_error_envelope
+from ai_core_common.tracing import fastapi_kwargs, setup_tracing
 from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.face.queue import start_face_gpu_workers, stop_face_gpu_workers
@@ -55,7 +56,9 @@ app = FastAPI(
     version="0.2.0",
     description="Shared Phase 2 face-inference: detect / embed / quality / liveness / compare",
     lifespan=lifespan,
+    **fastapi_kwargs(),
 )
+setup_tracing(app, "face")
 
 app.add_middleware(
     CORSMiddleware,

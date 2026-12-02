@@ -296,6 +296,11 @@ class JsonFormatter(logging.Formatter):
         request_id = current_request_id()
         if request_id:
             payload["request_id"] = request_id
+        from ai_core_common.tracing import current_trace_ids
+
+        ids = current_trace_ids()
+        if ids:
+            payload["trace_id"], payload["span_id"] = ids
         for field in _EXTRA_FIELDS:
             value = getattr(record, field, None)
             if value is not None:

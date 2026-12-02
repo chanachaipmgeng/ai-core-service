@@ -16,6 +16,7 @@ from ai_core_common.observability import (
     metrics_response,
 )
 from ai_core_common.errors import install_error_envelope
+from ai_core_common.tracing import fastapi_kwargs, setup_tracing
 from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.vision.queue import start_vision_gpu_workers, stop_vision_gpu_workers
@@ -54,7 +55,9 @@ app = FastAPI(
     version="0.3.0",
     description="Shared Phase 2B vision-inference: YOLO detect / batch / models",
     lifespan=lifespan,
+    **fastapi_kwargs(),
 )
+setup_tracing(app, "vision")
 
 app.add_middleware(
     CORSMiddleware,

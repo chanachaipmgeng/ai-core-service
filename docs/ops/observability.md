@@ -76,7 +76,25 @@ increase(ai_core_jobs_reclaimed_total[1h]) > 0
 histogram_quantile(0.95, sum by (service, route, le) (rate(ai_core_http_request_duration_seconds_bucket[5m])))
 ```
 
-## Not yet
+## Traces
 
-- OpenTelemetry spans (the `traceparent` header already passes through the BFF)
+Off until an OTLP endpoint is set; then every process sends spans over OTLP/HTTP
+(`libs/ai_core_common/tracing.py`).
+
+| Setting | Effect |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector base URL, e.g. `http://otel-collector:4318`. Unset: no tracing |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Full traces URL instead of the base |
+| other `OTEL_*` (headers, sampler, batch delay) | Read by the OpenTelemetry SDK as usual |
+
+- One server span per request (FastAPI's built-in telemetry), service name `ai-core-<process>`.
+  `/health`, `/ready` and `/metrics` are not traced.
+- An incoming `traceparent` is continued. Outbound httpx calls (BFF to the upstreams, the registry
+  train hand-off, webhooks) carry `traceparent`, so one trace runs from the product through the BFF
+  into face, vision, gateway or registry.
+- JSON log lines inside a traced request carry `trace_id` and `span_id` next to `request_id`.
+
+Helm: `tracing.otlpEndpoint` sets the endpoint on every component.
+
+## Not yet
 - Per-project quota metrics

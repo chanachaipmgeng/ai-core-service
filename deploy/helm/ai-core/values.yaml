@@ -17,6 +17,10 @@ corsAllowOrigins: "https://console.example.com"
 logFormat: json
 logLevel: INFO
 
+tracing:
+  # OTLP/HTTP collector, e.g. http://otel-collector.monitoring:4318. Empty: no tracing.
+  otlpEndpoint: ""
+
 secrets:
   # Name of a Secret you manage (Vault, External Secrets, sealed-secrets...). Keys:
   #   CORE_API_KEYS      client/service keys accepted by the BFF (comma-separated)

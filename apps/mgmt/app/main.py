@@ -35,6 +35,7 @@ from ai_core_common.observability import (
     metrics_response,
 )
 from ai_core_common.errors import install_error_envelope
+from ai_core_common.tracing import fastapi_kwargs, setup_tracing
 from ai_core_common.security import cors_options, enforce_production, is_production, production_problems
 from app.core.settings import Settings, get_settings
 from app.jobs.executor import build_executor
@@ -162,7 +163,9 @@ app = FastAPI(
         "stream status, guardrails, and inference adapters"
     ),
     lifespan=lifespan,
+    **fastapi_kwargs(),
 )
+setup_tracing(app, "mgmt")
 
 
 @app.middleware("http")

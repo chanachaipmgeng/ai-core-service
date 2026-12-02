@@ -403,6 +403,59 @@ class AiCoreClient:
             .json()
         )
 
+    # --- BFF async jobs (/v1/core/jobs on mgmt_base_url) -----------------------------------
+
+    def create_core_job(
+        self,
+        job_type: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        webhook_url: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Queue train / video / ocr / stream / rag work. Returns the job (202), or the original
+        job (200) when ``idempotency_key`` was already used with the same body; 409 if the body differs.
+        Pass the same key when you resend after a timeout so the work is not queued twice."""
+        resp = self._client.post(
+            f"{self.mgmt_base_url}/v1/core/jobs",
+            json=_job_body(job_type, payload, webhook_url),
+            headers=_idempotency(idempotency_key),
+        )
+        return resp.raise_for_status().json()
+
+    def get_core_job(self, job_id: str) -> dict[str, Any]:
+        return self._client.get(f"{self.mgmt_base_url}/v1/core/jobs/{job_id}").raise_for_status().json()
+
+    def wait_core_job(self, job_id: str, *, timeout: float = 120.0, interval: float = 0.5) -> dict[str, Any]:
+        """Poll until succeeded / failed / cancelled. Raises TimeoutError with the last state."""
+        import time
+
+        deadline = time.monotonic() + timeout
+        while True:
+            job = self.get_core_job(job_id)
+            if job.get("status") in _TERMINAL:
+                return job
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"job {job_id} still {job.get('status')} after {timeout}s")
+            time.sleep(interval)
+
+    def retry_core_job(self, job_id: str) -> dict[str, Any]:
+        """Re-queue a failed job (dead-lettered or not) with a fresh attempt budget."""
+        return (
+            self._client.post(f"{self.mgmt_base_url}/v1/core/jobs/{job_id}/retry").raise_for_status().json()
+        )
+
+    def list_dead_letter_jobs(self, project_id: str | None = None, *, limit: int = 50) -> dict[str, Any]:
+        """Jobs that failed after every retry. Needs a service key (CORE_API_KEYS)."""
+        params: dict[str, Any] = {"limit": limit}
+        if project_id:
+            params["project_id"] = project_id
+        return (
+            self._client.get(f"{self.mgmt_base_url}/v1/mgmt/jobs/dead-letter", params=params)
+            .raise_for_status()
+            .json()
+        )
+
 
 class AsyncAiCoreClient:
     def __init__(
@@ -600,3 +653,67 @@ class AsyncAiCoreClient:
         )
         resp.raise_for_status()
         return resp.json()
+
+
+    # --- BFF async jobs (/v1/core/jobs on mgmt_base_url) -----------------------------------
+
+    async def create_core_job(
+        self,
+        job_type: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        webhook_url: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        resp = await self._client.post(
+            f"{self.mgmt_base_url}/v1/core/jobs",
+            json=_job_body(job_type, payload, webhook_url),
+            headers=_idempotency(idempotency_key),
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def get_core_job(self, job_id: str) -> dict[str, Any]:
+        resp = await self._client.get(f"{self.mgmt_base_url}/v1/core/jobs/{job_id}")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def wait_core_job(self, job_id: str, *, timeout: float = 120.0, interval: float = 0.5) -> dict[str, Any]:
+        import asyncio
+        import time
+
+        deadline = time.monotonic() + timeout
+        while True:
+            job = await self.get_core_job(job_id)
+            if job.get("status") in _TERMINAL:
+                return job
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"job {job_id} still {job.get('status')} after {timeout}s")
+            await asyncio.sleep(interval)
+
+    async def retry_core_job(self, job_id: str) -> dict[str, Any]:
+        resp = await self._client.post(f"{self.mgmt_base_url}/v1/core/jobs/{job_id}/retry")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def list_dead_letter_jobs(self, project_id: str | None = None, *, limit: int = 50) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if project_id:
+            params["project_id"] = project_id
+        resp = await self._client.get(f"{self.mgmt_base_url}/v1/mgmt/jobs/dead-letter", params=params)
+        resp.raise_for_status()
+        return resp.json()
+
+
+_TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
+
+
+def _job_body(job_type: str, payload: dict[str, Any] | None, webhook_url: str | None) -> dict[str, Any]:
+    body: dict[str, Any] = {"type": job_type, "payload": payload or {}}
+    if webhook_url:
+        body["webhook_url"] = webhook_url
+    return body
+
+
+def _idempotency(key: str | None) -> dict[str, str]:
+    return {"Idempotency-Key": key} if key else {}

@@ -7,6 +7,7 @@ CI does not install redis; the default backend stays memory.
 
 from __future__ import annotations
 
+import asyncio
 import time
 
 from app.jobs.models import TERMINAL_STATUSES, Job
@@ -19,8 +20,33 @@ _ACTIVE = "ai-core:active:{project_id}"
 _DELAYED = "ai-core:jobs:delayed"
 # Dead-lettered job ids (score = unix time).
 _DEAD = "ai-core:jobs:dead"
+# Jobs a worker is running (score = lease expiry, unix time). The worker renews the lease while
+# it runs; a lease that expires means that worker died, and the job goes back to _PENDING.
+_RUNNING = "ai-core:jobs:running"
 _IDEMPOTENCY = "ai-core:idem:{project_id}:{key}"
 _IDEMPOTENCY_TTL = 7 * 24 * 3600
+
+
+# Pop one pending job and record its lease in one step, so a worker that dies right after the pop
+# still leaves a lease behind for another worker to reclaim.
+_CLAIM = """
+local job_id = redis.call('RPOP', KEYS[1])
+if job_id then redis.call('ZADD', KEYS[2], tonumber(ARGV[1]), job_id) end
+return job_id
+"""
+
+# Move jobs whose lease expired back to pending. ZREM makes each move happen once.
+_RECLAIM = """
+local expired = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 50)
+local moved = {}
+for _, job_id in ipairs(expired) do
+  if redis.call('ZREM', KEYS[1], job_id) == 1 then
+    redis.call('LPUSH', KEYS[2], job_id)
+    table.insert(moved, job_id)
+  end
+end
+return moved
+"""
 
 
 class RedisJobQueue:
@@ -40,10 +66,17 @@ class RedisJobQueue:
         self._url = url.strip()
         self._aioredis = aioredis
         self._client = None
+        self._claim = None
+        self._reclaim = None
+        from app.core.settings import get_settings
+
+        self.lease_seconds = max(1.0, float(get_settings().job_run_lease_seconds))
 
     async def _redis(self):
         if self._client is None:
             self._client = self._aioredis.from_url(self._url, decode_responses=True)
+            self._claim = self._client.register_script(_CLAIM)
+            self._reclaim = self._client.register_script(_RECLAIM)
         return self._client
 
     async def enqueue(self, job: Job, *, max_active: int | None = None) -> bool:
@@ -84,15 +117,29 @@ class RedisJobQueue:
             await client.zadd(_DEAD, {job.job_id: time.time()})
         else:
             await client.zrem(_DEAD, job.job_id)
+        if job.status != "running":
+            await client.zrem(_RUNNING, job.job_id)
 
     async def claim_next(self) -> Job | None:
         client = await self._redis()
         await self._release_due(client)
-        item = await client.brpop(_PENDING, timeout=1)
-        if not item:
+        await self.reclaim_expired()
+        job_id = await self._claim(keys=[_PENDING, _RUNNING], args=[time.time() + self.lease_seconds])
+        if not job_id:
+            await asyncio.sleep(0.2)
             return None
-        _key, job_id = item
         return await self.get(job_id)
+
+    async def heartbeat(self, job_id: str) -> None:
+        """Extend the running lease of ``job_id`` (only while it is still leased)."""
+        client = await self._redis()
+        await client.zadd(_RUNNING, {job_id: time.time() + self.lease_seconds}, xx=True)
+
+    async def reclaim_expired(self) -> list[str]:
+        """Jobs whose worker stopped renewing the lease go back to the queue. Returns their ids."""
+        await self._redis()
+        moved = await self._reclaim(keys=[_RUNNING, _PENDING], args=[time.time()])
+        return [str(job_id) for job_id in moved or []]
 
     async def count_active(self, project_id: str) -> int:
         client = await self._redis()

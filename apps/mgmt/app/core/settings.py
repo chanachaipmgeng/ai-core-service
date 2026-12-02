@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     job_max_attempts: int = 3
     job_retry_base_seconds: float = 2.0
     job_retry_max_seconds: float = 300.0
+    # JOB_QUEUE_BACKEND=redis: a running job holds a lease the worker renews every third of this.
+    # If the worker dies, another worker re-queues the job once the lease expires.
+    job_run_lease_seconds: float = 60.0
     # memory (default, pytest) | fs | postgres. Postgres is this store, not a second directory.
     # The RAG index uses this same backend (process, OPS_STORE_DIR/rag.json, or rag_* tables).
     ops_store_backend: str = "memory"

@@ -61,12 +61,34 @@ async def run_worker(queue: JobQueue, executor, stop: asyncio.Event) -> None:
             continue
         if job is None:
             continue
+        # Claimed while still "running": the worker that had it stopped renewing its lease.
+        reclaimed = job.status == "running"
         job.status = "running"
         job.worker_active = True
         job.attempts += 1
         job.next_attempt_at = None
         job.updated_at = utcnow()
+        if reclaimed:
+            logger.warning(
+                "job reclaimed after a lost worker job_id=%s project_id=%s attempt=%s",
+                job.job_id,
+                job.project_id,
+                job.attempts,
+            )
+            if job.attempts > max(1, job.max_attempts):
+                job.dead_letter = True
+                await settle(
+                    queue,
+                    job,
+                    Execution(
+                        status="failed",
+                        result={"executor": "error", "project_id": job.project_id, "engine": None},
+                        error=f"worker stopped during the run; no attempts left ({job.max_attempts})",
+                    ),
+                )
+                continue
         await queue.save(job)
+        heartbeat = _start_heartbeat(queue, job.job_id)
         try:
             outcome = await executor.run(job)
         except asyncio.CancelledError:
@@ -86,7 +108,28 @@ async def run_worker(queue: JobQueue, executor, stop: asyncio.Event) -> None:
                 result={"executor": "error", "project_id": job.project_id, "engine": None},
                 error=str(exc),
             )
+        finally:
+            if heartbeat is not None:
+                heartbeat.cancel()
         await settle(queue, job, outcome)
+
+
+def _start_heartbeat(queue: JobQueue, job_id: str) -> asyncio.Task | None:
+    """Renew the job's running lease while it runs (Redis queue only)."""
+    beat = getattr(queue, "heartbeat", None)
+    if beat is None:
+        return None
+    every = max(0.2, float(getattr(queue, "lease_seconds", 60.0)) / 3)
+
+    async def loop() -> None:
+        while True:
+            await asyncio.sleep(every)
+            try:
+                await beat(job_id)
+            except Exception:
+                logger.exception("job lease renewal failed job_id=%s", job_id)
+
+    return asyncio.get_running_loop().create_task(loop())
 
 
 async def retry_later(queue: JobQueue, job: Job, exc: Exception) -> None:

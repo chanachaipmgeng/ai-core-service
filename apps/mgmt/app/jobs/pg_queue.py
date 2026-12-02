@@ -144,6 +144,22 @@ class PostgresJobQueue:
 
         return self._run(read)
 
+    async def stats(self) -> dict[str, int]:
+        def read(conn) -> dict[str, int]:
+            row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE status = 'queued' AND next_attempt_at IS NULL) AS queued,
+                    COUNT(*) FILTER (WHERE status = 'queued' AND next_attempt_at IS NOT NULL) AS delayed,
+                    COUNT(*) FILTER (WHERE status = 'running') AS running,
+                    COUNT(*) FILTER (WHERE dead_letter) AS dead_letter
+                FROM jobs
+                """
+            ).fetchone()
+            return {key: int(row[key]) for key in ("queued", "delayed", "running", "dead_letter")}
+
+        return await asyncio.to_thread(self._run, read)
+
     async def list_dead_letter(self, project_id: str | None, limit: int) -> list[Job]:
         def read(conn):
             if project_id is None:

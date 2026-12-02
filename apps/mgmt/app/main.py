@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -28,6 +29,7 @@ from app.core.http_client import close_http_client
 from app.core.keys import KeyDirectory
 from ai_core_common.observability import (
     METRICS_CONTENT_TYPE,
+    Sample,
     RequestContextMiddleware,
     configure_logging,
     metrics_response,
@@ -44,6 +46,8 @@ from app.ops.preview import clip_bytes, error_text, input_preview, materialize
 from app.ops.store import OpsStoreSurface, build_ops_store
 from app.services.ocr_engine import require_image_ocr
 from app.services.rag_store import bind_rag_store, build_rag_store, reset_rag_store
+
+logger = logging.getLogger(__name__)
 
 _MEMORY_BACKENDS = {"memory", "inmemory", "in-memory", "in-process", "inprocess", "local"}
 
@@ -263,10 +267,56 @@ app.add_middleware(RequestContextMiddleware, service="mgmt")
 
 
 @app.get("/metrics", include_in_schema=False)
-def metrics() -> PlainTextResponse:
+async def metrics(request: Request) -> PlainTextResponse:
     if not get_settings().metrics_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
-    return PlainTextResponse(metrics_response("mgmt"), media_type=METRICS_CONTENT_TYPE)
+    extra = await _queue_samples(request) + await _gpu_samples(request)
+    return PlainTextResponse(metrics_response("mgmt", extra), media_type=METRICS_CONTENT_TYPE)
+
+
+async def _queue_samples(request: Request) -> list[Sample]:
+    queue = getattr(request.app.state, "queue", None)
+    stats = getattr(queue, "stats", None)
+    if stats is None:
+        return []
+    try:
+        counts = await stats()
+    except Exception:  # a scrape must not fail because the queue backend blinked
+        logger.exception("queue stats failed")
+        return [Sample("ai_core_jobs_stats_up", "gauge", "1 when queue stats could be read.", {}, 0)]
+    help_text = "Jobs by state: queued (ready), delayed (waiting to retry), running, dead_letter."
+    return [Sample("ai_core_jobs_stats_up", "gauge", "1 when queue stats could be read.", {}, 1)] + [
+        Sample("ai_core_jobs", "gauge", help_text, {"state": state}, value) for state, value in counts.items()
+    ]
+
+
+async def _gpu_samples(request: Request) -> list[Sample]:
+    """Gauges from the last report of each GPU worker (POST /v1/mgmt/gpu/report). Nothing is invented."""
+    store = getattr(request.app.state, "ops", None)
+    if store is None:
+        return []
+    try:
+        snapshot = await asyncio.to_thread(store.gpu_snapshot)
+    except Exception:
+        logger.exception("gpu snapshot failed")
+        return []
+    samples: list[Sample] = []
+    for row in snapshot.get("workers") or []:
+        gpu = row.get("gpu") if isinstance(row.get("gpu"), dict) else None
+        if not gpu:
+            continue
+        labels = {"worker": str(row.get("workerId")), "gpu": str(gpu.get("name") or "")}
+        for key, name, help_text, scale in (
+            ("utilization", "ai_core_gpu_utilization_ratio", "GPU utilization 0-1 as last reported.", 1.0),
+            ("memoryUsedMb", "ai_core_gpu_memory_used_bytes", "GPU memory in use as last reported.", 1024 * 1024),
+            ("memoryTotalMb", "ai_core_gpu_memory_total_bytes", "GPU memory size as last reported.", 1024 * 1024),
+        ):
+            value = gpu.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if key == "utilization" and value > 1:
+                    value = value / 100.0  # reporters send percent or a ratio
+                samples.append(Sample(name, "gauge", help_text, labels, float(value) * scale))
+    return samples
 
 async def _audit(request: Request, store: OpsStoreSurface, response, started: float, *, tokens: int) -> None:
     project_id = getattr(request.state, "project_id", None)

@@ -40,6 +40,17 @@ Scrape it on the internal network; do not route `/metrics` through the public in
 | `ai_core_http_request_duration_seconds` | histogram | `service`, `method`, `route` |
 | `ai_core_http_requests_in_flight` | gauge | `service` |
 | `ai_core_process_start_time_seconds` | gauge | `service` |
+| `ai_core_jobs` | gauge (BFF, read from the queue backend at scrape) | `state`: queued, delayed, running, dead_letter |
+| `ai_core_jobs_stats_up` | gauge | 0 when the queue backend could not be read |
+| `ai_core_jobs_finished_total` | counter (where the job ran) | `type`, `status`, `dead_letter` |
+| `ai_core_job_retries_total` | counter | `type` |
+| `ai_core_jobs_reclaimed_total` | counter (Redis worker) | `type` |
+| `ai_core_gpu_utilization_ratio`, `ai_core_gpu_memory_used_bytes`, `ai_core_gpu_memory_total_bytes` | gauge (BFF, last `POST /v1/mgmt/gpu/report`) | `worker`, `gpu` |
+
+Job counters live in the process that ran the job: the BFF (`service="mgmt"`) with the memory
+queue, or the Redis worker (`service="worker"`), which serves its own `GET /metrics` on
+`JOB_WORKER_METRICS_PORT` (default 9100; the Helm chart adds a `metrics` Service port). GPU gauges
+appear only for workers that reported; nothing is invented.
 
 `route` is the matched template (`/v1/models/{key}`), never the raw path. A path that matches no
 route is `unmatched`. On the BFF, every proxied call is `/v1/core/{process}/{path:path}`; a call the
@@ -54,6 +65,13 @@ Starter alerts:
 sum by (service) (rate(ai_core_http_requests_total{status=~"5.."}[5m]))
   / sum by (service) (rate(ai_core_http_requests_total[5m])) > 0.02
 
+# Backlog growing for 15 minutes, or anything in dead letter
+deriv(ai_core_jobs{state="queued"}[15m]) > 0 and ai_core_jobs{state="queued"} > 50
+ai_core_jobs{state="dead_letter"} > 0
+
+# Workers dying mid-job
+increase(ai_core_jobs_reclaimed_total[1h]) > 0
+
 # p95 latency per route
 histogram_quantile(0.95, sum by (service, route, le) (rate(ai_core_http_request_duration_seconds_bucket[5m])))
 ```
@@ -61,4 +79,4 @@ histogram_quantile(0.95, sum by (service, route, le) (rate(ai_core_http_request_
 ## Not yet
 
 - OpenTelemetry spans (the `traceparent` header already passes through the BFF)
-- Queue depth, job outcome, GPU utilisation, and per-project quota metrics
+- Per-project quota metrics

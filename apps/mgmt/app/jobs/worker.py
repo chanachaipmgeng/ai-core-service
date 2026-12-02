@@ -30,8 +30,26 @@ from app.jobs.webhook import deliver_webhook
 
 logger = logging.getLogger(__name__)
 
+# The BFF runs this loop in-process ("mgmt"); `python -m app.jobs.worker` sets "worker" and serves
+# its own /metrics on JOB_WORKER_METRICS_PORT.
+_metrics_service = "mgmt"
+
+
+def _count(name: str, help: str, **labels: str) -> None:
+    from ai_core_common.observability import metrics_for
+
+    metrics_for(_metrics_service).inc(name, help, labels)
+
 
 async def settle(queue: JobQueue, job: Job, outcome: Execution) -> None:
+    if outcome.status in TERMINAL_STATUSES:
+        _count(
+            "ai_core_jobs_finished_total",
+            "Jobs that reached a terminal status, by type and status.",
+            type=job.type,
+            status=outcome.status,
+            dead_letter="true" if job.dead_letter else "false",
+        )
     job.status = outcome.status
     job.result = outcome.result
     job.error = outcome.error
@@ -69,6 +87,7 @@ async def run_worker(queue: JobQueue, executor, stop: asyncio.Event) -> None:
         job.next_attempt_at = None
         job.updated_at = utcnow()
         if reclaimed:
+            _count("ai_core_jobs_reclaimed_total", "Running jobs re-queued after their worker died.", type=job.type)
             logger.warning(
                 "job reclaimed after a lost worker job_id=%s project_id=%s attempt=%s",
                 job.job_id,
@@ -136,6 +155,7 @@ async def retry_later(queue: JobQueue, job: Job, exc: Exception) -> None:
     settings = get_settings()
     delay = retry_delay_seconds(job.attempts, settings.job_retry_base_seconds, settings.job_retry_max_seconds)
     due = datetime.now(timezone.utc) + timedelta(seconds=delay)
+    _count("ai_core_job_retries_total", "Runs that raised and were re-queued with backoff.", type=job.type)
     job.status = "queued"
     job.worker_active = False
     job.error = f"attempt {job.attempts} of {job.max_attempts} failed: {exc}"
@@ -153,7 +173,14 @@ async def retry_later(queue: JobQueue, job: Job, exc: Exception) -> None:
 
 
 async def _serve_redis() -> None:
+    global _metrics_service
     settings = get_settings()
+    _metrics_service = "worker"
+    if settings.metrics_enabled:
+        from ai_core_common.observability import serve_metrics
+
+        serve_metrics("worker", int(settings.job_worker_metrics_port))
+        logger.info("worker metrics on :%s/metrics", settings.job_worker_metrics_port)
     queue = build_queue(settings)
     executor = build_executor(settings)
     stop = asyncio.Event()

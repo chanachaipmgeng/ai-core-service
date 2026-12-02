@@ -68,7 +68,7 @@ password. `secrets.create` (chart-made Secret) is refused in production.
 - NetworkPolicy (`networkPolicy.enabled`, needs a CNI that enforces it):
   - upstreams: ingress only from `mgmt` and `worker` pods (and registry to vision for reloads)
   - `mgmt`: from `networkPolicy.bffFrom` (any source when empty) and the console
-  - `worker`: no ingress
+  - `worker`: ingress only from `metricsFrom` to its `metrics` port (9100); none when that is empty
   - `metricsFrom`: add your Prometheus namespace to scrape `/metrics`
 - The Ingress (optional) routes `/v1/` to the BFF and returns 404 for `/metrics`.
 

@@ -130,6 +130,15 @@ class RedisJobQueue:
             return None
         return await self.get(job_id)
 
+    async def stats(self) -> dict[str, int]:
+        client = await self._redis()
+        return {
+            "queued": int(await client.llen(_PENDING)),
+            "delayed": int(await client.zcard(_DELAYED)),
+            "running": int(await client.zcard(_RUNNING)),
+            "dead_letter": int(await client.zcard(_DEAD)),
+        }
+
     async def heartbeat(self, job_id: str) -> None:
         """Extend the running lease of ``job_id`` (only while it is still leased)."""
         client = await self._redis()

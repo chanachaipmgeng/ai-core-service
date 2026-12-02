@@ -27,6 +27,8 @@ spec:
           image: {{ include "ai-core.image" (dict "root" . "name" .Values.mgmt.image) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["python", "-m", "app.jobs.worker"]
+          ports:
+            - { name: metrics, containerPort: 9100 }
           env:
             {{- include "ai-core.mgmtEnv" . | nindent 12 }}
           resources: {{- toYaml .Values.worker.resources | nindent 12 }}
@@ -41,4 +43,18 @@ spec:
         - { name: home, emptyDir: {} }
         - { name: app-data, emptyDir: {} }
         - { name: registry-data, emptyDir: {} }
+---
+# Lets a ServiceMonitor find the worker's /metrics (job outcomes, retries, reclaims).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels:
+    {{- include "ai-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  type: ClusterIP
+  selector: {{- include "ai-core.selector" $sel | nindent 4 }}
+  ports:
+    - { name: metrics, port: 9100, targetPort: metrics }
 {{- end }}

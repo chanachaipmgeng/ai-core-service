@@ -159,6 +159,10 @@ def test_exhausted_retries_dead_letter_then_retry_endpoint(monkeypatch, queue_en
             # The webhook fires once, on the final failure, not on each retry.
             assert hooks == ["failed"]
 
+            # /metrics reads the same backend (memory dict or the Postgres jobs table).
+            metrics = client.get("/metrics").text
+            assert 'ai_core_jobs{service="mgmt",state="dead_letter"} 1' in metrics
+            assert 'ai_core_jobs_stats_up{service="mgmt"} 1' in metrics
             listed = client.get("/v1/mgmt/jobs/dead-letter", headers=SERVICE)
             assert listed.status_code == 200, listed.text
             assert [row["job_id"] for row in listed.json()["jobs"]] == [job_id]
@@ -322,6 +326,13 @@ def test_redis_queue_retry_dead_letter_and_idempotency(redis_url):
         due.dead_letter = False
         await queue.save(due)
         assert await queue.list_dead_letter(None, 10) == []
+        assert await queue.stats() == {"queued": 0, "delayed": 0, "running": 0, "dead_letter": 0}
+        await queue.enqueue(_job())
+        later = _job()
+        await queue.enqueue(later)
+        claimed = await queue.claim_next()
+        await queue.requeue(claimed, 30)
+        assert await queue.stats() == {"queued": 1, "delayed": 1, "running": 0, "dead_letter": 0}
         await client.aclose()
 
     asyncio.run(scenario())

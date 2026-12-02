@@ -33,6 +33,10 @@ class JobQueue(Protocol):
 
     async def list_dead_letter(self, project_id: str | None, limit: int) -> list[Job]: ...
 
+    async def stats(self) -> dict[str, int]:
+        """Jobs per state for /metrics: queued (ready now), delayed (waiting to retry), running, dead_letter."""
+        ...
+
 
 class InProcessJobQueue:
     """Process-local queue. The BFF lifespan runs the single worker."""
@@ -109,6 +113,22 @@ class InProcessJobQueue:
             ]
         rows.sort(key=lambda job: job.updated_at, reverse=True)
         return rows[:limit]
+
+    async def stats(self) -> dict[str, int]:
+        with self._lock:
+            return count_states(list(self._jobs.values()))
+
+
+def count_states(jobs) -> dict[str, int]:
+    out = {"queued": 0, "delayed": 0, "running": 0, "dead_letter": 0}
+    for job in jobs:
+        if job.status == "queued":
+            out["delayed" if job.next_attempt_at else "queued"] += 1
+        elif job.status == "running":
+            out["running"] += 1
+        if job.dead_letter:
+            out["dead_letter"] += 1
+    return out
 
 
 class DuplicateIdempotencyKey(Exception):

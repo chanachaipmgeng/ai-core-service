@@ -9,59 +9,47 @@ worker. Do not point two BFF processes at this table with the memory queue.
 from __future__ import annotations
 
 import asyncio
-import threading
 
 from app.jobs.models import ACTIVE_STATUSES, TERMINAL_STATUSES, Job
 from app.jobs.queue import DuplicateIdempotencyKey, schedule_put
-from app.ops.pg import connect, isoformat_z, jsonb, parse_ts
+from app.ops.pg import PgRunner, isoformat_z, jsonb, parse_ts
 from app.ops.schema import ensure_schema
 
 
 class PostgresJobQueue:
     def __init__(self, url: str) -> None:
-        self._lock = threading.Lock()
         self._pending: asyncio.Queue[str] = asyncio.Queue()
-        self._conn = connect(url)
+        self._db = PgRunner(url)
         try:
-            ensure_schema(self._conn)
-            self._recover_locked()
+            self._db.run(ensure_schema)
+            self._recover()
         except Exception:
-            self._conn.close()
+            self._db.close()
             raise
 
     def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None
+        self._db.close()
 
-    def _recover_locked(self) -> None:
-        """Caller holds no lock. Used only from ``__init__`` before the worker starts."""
-        self._conn.execute(
-            """
-            UPDATE jobs
-            SET status = 'queued', worker_active = FALSE, updated_at = NOW()
-            WHERE status = 'running'
-            """
-        )
-        rows = self._conn.execute(
-            "SELECT job_id FROM jobs WHERE status = 'queued' ORDER BY created_at, job_id"
-        ).fetchall()
-        self._conn.commit()
-        for row in rows:
+    def _recover(self) -> None:
+        """Used only from ``__init__`` before the worker starts."""
+
+        def write(conn):
+            conn.execute(
+                """
+                UPDATE jobs
+                SET status = 'queued', worker_active = FALSE, updated_at = NOW()
+                WHERE status = 'running'
+                """
+            )
+            return conn.execute(
+                "SELECT job_id FROM jobs WHERE status = 'queued' ORDER BY created_at, job_id"
+            ).fetchall()
+
+        for row in self._db.run(write):
             self._pending.put_nowait(row["job_id"])
 
     def _run(self, fn):
-        with self._lock:
-            if self._conn is None:
-                raise RuntimeError("Postgres job queue is closed")
-            try:
-                result = fn(self._conn)
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._db.run(fn)
 
     async def enqueue(self, job: Job, *, max_active: int | None = None) -> bool:
         def write(conn) -> bool:

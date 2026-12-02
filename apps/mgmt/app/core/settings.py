@@ -90,6 +90,15 @@ class Settings(BaseSettings):
     ops_store_backend: str = "memory"
     ops_store_dir: str = "./data/ops"
     ops_database_url: str = ""
+    # Connections per BFF process, shared by the ops store, job queue, and RAG index. Keep
+    # replicas x (max + 1 for the Redis worker) under the database's max_connections.
+    ops_db_pool_min: int = 1
+    ops_db_pool_max: int = 10
+    # How long a call waits for a free connection before it fails.
+    ops_db_pool_timeout_seconds: float = 10.0
+    # uvicorn worker processes in this container (uvicorn reads WEB_CONCURRENCY itself). More than
+    # one needs every shared backend out of process: postgres ops store, redis queue and controls.
+    web_concurrency: int = 1
     # true: apply pending app/ops/migrations at startup. false: refuse to start while any are pending.
     ops_auto_migrate: bool = True
     # hash (default, pytest) or gateway (HTTP call to the existing embeddings route).

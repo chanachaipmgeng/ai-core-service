@@ -94,6 +94,8 @@ app.kubernetes.io/component: {{ .component }}
   value: {{ printf "http://%s:%v" (include "ai-core.svc" (dict "root" . "component" "vision")) .Values.vision.port | quote }}
 - name: REGISTRY_URL
   value: {{ printf "http://%s:%v" (include "ai-core.svc" (dict "root" . "component" "registry")) .Values.registry.port | quote }}
+- name: WEB_CONCURRENCY
+  value: {{ .Values.mgmt.workers | default 1 | int | quote }}
 - name: CORE_MAX_BODY_BYTES
   value: {{ .Values.mgmt.coreMaxBodyBytes | int64 | quote }}
 {{- with .Values.mgmt.tokenCostRules }}

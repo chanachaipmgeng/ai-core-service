@@ -44,7 +44,7 @@ Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Tr
 
 `schema_migrations`, `projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF), `stream_sources`, `guardrail_evals`.
 
-On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations (`stream_sources`) and guardrail evals (`guardrail_evals`) are ops-store rows, so every BFF replica and the Redis worker see them (ADR-021). In-flight count and the half-open probe reset on process start.
+Every Postgres-backed part of a BFF process (ops store, job queue, RAG index) shares one connection pool (`OPS_DB_POOL_MIN`/`OPS_DB_POOL_MAX`); a dead connection is replaced when borrowed. On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations (`stream_sources`) and guardrail evals (`guardrail_evals`) are ops-store rows, so every BFF replica and the Redis worker see them (ADR-021). In-flight count and the half-open probe reset on process start.
 
 `memory` and `fs` keep the rate window, spent tokens, and circuit breaker in the process. `fs` writes the RAG index to `OPS_STORE_DIR/rag.json`.
 

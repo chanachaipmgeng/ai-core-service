@@ -82,11 +82,31 @@ def mgmt_production_problems(settings: Settings, keys: KeyDirectory) -> list[str
     return problems
 
 
+def worker_process_problems(settings: Settings) -> list[str]:
+    """Backends that keep state inside one process, which several uvicorn workers would split."""
+    if int(settings.web_concurrency or 1) <= 1:
+        return []
+    problems = []
+    if (settings.ops_store_backend or "memory").strip().lower() != "postgres":
+        problems.append("OPS_STORE_BACKEND must be postgres")
+    if (settings.job_queue_backend or "memory").strip().lower() != "redis":
+        problems.append("JOB_QUEUE_BACKEND must be redis")
+    if (settings.controls_backend or "memory").strip().lower() != "redis":
+        problems.append("CONTROLS_BACKEND must be redis")
+    return problems
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
     configure_logging("mgmt", settings.log_format, settings.log_level)
     settings.token_cost_table()  # a bad TOKEN_COST_RULES fails startup, not the first request
+    split = worker_process_problems(settings)
+    if split:
+        raise RuntimeError(
+            f"WEB_CONCURRENCY={settings.web_concurrency} runs several processes, so state kept in one "
+            "process would split between them: " + "; ".join(split)
+        )
     keys = KeyDirectory.from_settings(settings)
     enforce_production(mgmt_production_problems(settings, keys), "mgmt")
     store = build_ops_store(settings)

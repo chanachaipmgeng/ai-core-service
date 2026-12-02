@@ -13,7 +13,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
 | `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, OCR, RAG, stream status, guardrails, inference adapters, per-project limits, projects/keys/usage/audit, dataset/gallery images, cross-project copy). No extra public port |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.14.0) |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.15.0); each app's `tests/test_contract.py` holds it to its part |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
 | `libs/ai_core_common` | Code every process shares (security baseline, observability). Never copy it into an app; `scripts/test_all.sh` fails if one does |
@@ -71,6 +71,7 @@ pip install -r requirements.txt
 bash scripts/test_all.sh            # set OPS_DATABASE_URL to also run the Postgres tests
 ruff check .                        # config in pyproject.toml
 python scripts/check_openapi.py     # contract structure
+# Contract tests (tests/test_contract.py in every app) need: pip install schemathesis==4.1.4
 
 cd apps/console && npm install && npm test && npm run build
 ```

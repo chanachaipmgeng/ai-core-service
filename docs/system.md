@@ -1,6 +1,6 @@
 # What is running
 
-Picture of `main` (OpenAPI 0.14.0). Work that is not here is [`docs/ops/remaining-work.md`](ops/remaining-work.md).
+Picture of `main` (OpenAPI 0.15.0). Work that is not here is [`docs/ops/remaining-work.md`](ops/remaining-work.md).
 
 ## Processes
 

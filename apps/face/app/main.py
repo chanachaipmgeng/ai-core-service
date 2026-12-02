@@ -15,6 +15,7 @@ from ai_core_common.observability import (
     configure_logging,
     metrics_response,
 )
+from ai_core_common.errors import install_error_envelope
 from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.face.queue import start_face_gpu_workers, stop_face_gpu_workers
@@ -61,6 +62,7 @@ app.add_middleware(
     **cors_options(get_settings().cors_allow_origins),
 )
 # Added last, so it is outermost: request id and metrics cover CORS, guards, and errors.
+install_error_envelope(app)
 app.add_middleware(RequestContextMiddleware, service="face")
 
 

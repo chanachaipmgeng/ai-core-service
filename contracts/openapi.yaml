@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.14.0
+  version: 0.15.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -121,6 +121,8 @@ paths:
             schema:
               $ref: "#/components/schemas/LlmGenerateRequest"
       responses:
+        "503":
+          $ref: "#/components/responses/Error"
         "200":
           description: Generated text
           content:
@@ -175,6 +177,8 @@ paths:
                   enum: [auto, gemini, whisper]
                   default: auto
       responses:
+        "400":
+          $ref: "#/components/responses/Error"
         "200":
           description: Transcript
           content:
@@ -197,6 +201,8 @@ paths:
             schema:
               $ref: "#/components/schemas/TtsRequest"
       responses:
+        "400":
+          $ref: "#/components/responses/Error"
         "200":
           description: Audio bytes
           content:
@@ -338,6 +344,8 @@ paths:
             schema:
               $ref: "#/components/schemas/FaceQualityJsonRequest"
       responses:
+        "400":
+          $ref: "#/components/responses/Error"
         "200":
           description: Quality result
           content:
@@ -371,6 +379,8 @@ paths:
             schema:
               $ref: "#/components/schemas/FaceLivenessJsonRequest"
       responses:
+        "400":
+          $ref: "#/components/responses/Error"
         "200":
           description: Liveness result
           content:
@@ -1471,7 +1481,7 @@ paths:
                   documents:
                     type: array
                     items:
-                      $ref: "#/components/schemas/RagDocument"
+                      $ref: "#/components/schemas/RagDocumentListItem"
         "401":
           $ref: "#/components/responses/MgmtError"
   /v1/core/rag/documents/{document_id}:
@@ -1780,6 +1790,8 @@ paths:
           schema:
             type: string
       responses:
+        "400":
+          $ref: "#/components/responses/MgmtError"
         "200":
           description: Stored eval
           content:
@@ -1913,11 +1925,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/OpsProject"
         "400":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/projects/{projectId}:
     patch:
       tags: [mgmt]
@@ -1943,13 +1955,13 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "409":
           description: Environment project cannot be edited here
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
+                $ref: "#/components/schemas/MgmtError"
   /v1/mgmt/projects/{projectId}/keys:
     get:
       tags: [mgmt]
@@ -1969,7 +1981,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
     post:
       tags: [mgmt]
       summary: Issue a key. The raw secret is in this response only.
@@ -1996,13 +2008,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/OpsKeyIssued"
         "400":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "409":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/projects/{projectId}/keys/{keyId}/revoke:
     post:
       tags: [mgmt]
@@ -2027,7 +2039,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/usage:
     get:
       tags: [mgmt]
@@ -2042,6 +2054,8 @@ paths:
           schema:
             type: string
       responses:
+        "400":
+          $ref: "#/components/responses/MgmtError"
         "200":
           description: Usage rows
           content:
@@ -2075,6 +2089,8 @@ paths:
             maximum: 500
             default: 100
       responses:
+        "400":
+          $ref: "#/components/responses/MgmtError"
         "200":
           description: Audit rows, newest first
           content:
@@ -2118,6 +2134,8 @@ paths:
             schema:
               $ref: "#/components/schemas/OpsGpuReport"
       responses:
+        "422":
+          $ref: "#/components/responses/ValidationError"
         "200":
           description: Stored report
           content:
@@ -2125,7 +2143,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OpsGpuWorker"
         "400":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /v1/mgmt/copy:
@@ -2158,13 +2176,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectCopyResult"
         "400":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "413":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/media:
     get:
       tags: [mgmt]
@@ -2190,6 +2208,8 @@ paths:
             type: string
             enum: [dataset, gallery]
       responses:
+        "422":
+          $ref: "#/components/responses/ValidationError"
         "200":
           description: Images for the project
           content:
@@ -2197,11 +2217,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/OpsMediaList"
         "400":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
     post:
       tags: [mgmt]
       summary: Upload one training image or face-gallery image
@@ -2233,6 +2253,8 @@ paths:
                   format: binary
                   description: jpeg, png, webp, or gif
       responses:
+        "422":
+          $ref: "#/components/responses/ValidationError"
         "201":
           description: Stored image metadata
           content:
@@ -2240,11 +2262,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/OpsMediaImage"
         "400":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/media/{imageId}:
     get:
       tags: [mgmt]
@@ -2264,6 +2286,10 @@ paths:
           schema:
             type: string
       responses:
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
         "200":
           description: Image metadata
           content:
@@ -2277,7 +2303,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
+                $ref: "#/components/schemas/MgmtError"
     delete:
       tags: [mgmt]
       summary: Remove image metadata. The artifact blob is kept.
@@ -2296,6 +2322,10 @@ paths:
           schema:
             type: string
       responses:
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
         "200":
           description: Metadata removed
           content:
@@ -2305,7 +2335,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/media/{imageId}/content:
     get:
       tags: [mgmt]
@@ -2328,6 +2358,10 @@ paths:
           schema:
             type: string
       responses:
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "422":
+          $ref: "#/components/responses/ValidationError"
         "200":
           description: Image bytes
           content:
@@ -2350,7 +2384,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          $ref: "#/components/responses/Error"
+          $ref: "#/components/responses/MgmtError"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -2377,18 +2411,32 @@ components:
         type: string
         pattern: "^[0-9a-f]{12}$"
   responses:
+    ValidationError:
+      description: >-
+        FastAPI request validation (a query or path parameter of the wrong type or out of range).
+        The body is FastAPI's list of problems, not the BFF error envelope.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [detail]
+            properties:
+              detail:
+                type: array
+                items:
+                  type: object
     Unauthorized:
-      description: Missing or invalid API key
+      description: Missing or invalid API key (FastAPI wraps the envelope in detail)
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: "#/components/schemas/MgmtError"
     Error:
-      description: Error
+      description: 'Error. Every process is FastAPI, which wraps the envelope as {"detail": {"error": ...}}'
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: "#/components/schemas/MgmtError"
     MgmtError:
       description: BFF error (FastAPI wraps the envelope in detail)
       content:
@@ -2433,7 +2481,7 @@ components:
             $ref: "#/components/schemas/LlmMessage"
           minItems: 1
         system:
-          type: string
+          type: [string, "null"]
         mode:
           type: string
           enum: [answer, light]
@@ -2445,7 +2493,7 @@ components:
           type: integer
           default: 1024
         model:
-          type: string
+          type: [string, "null"]
           description: Optional primary model override
     LlmGenerateResponse:
       type: object
@@ -2468,9 +2516,9 @@ components:
           type: string
           enum: [gemini, whisper]
         model:
-          type: string
+          type: [string, "null"]
         language:
-          type: string
+          type: [string, "null"]
           nullable: true
     TtsRequest:
       type: object
@@ -2482,11 +2530,11 @@ components:
           type: string
           default: en
         provider:
-          type: string
+          type: [string, "null"]
           enum: [gemini, elevenlabs]
           description: Sticky provider for a Speak turn
         voiceId:
-          type: string
+          type: [string, "null"]
     EmbeddingsRequest:
       type: object
       required: [texts]
@@ -2689,6 +2737,25 @@ components:
           type: integer
         live_model:
           type: boolean
+    RagDocumentListItem:
+      type: object
+      description: One row of GET /v1/core/rag/documents (the index is on the response, not each row).
+      required: [document_id, project_id]
+      properties:
+        document_id:
+          type: string
+        project_id:
+          type: string
+        title:
+          type: string
+        chunks:
+          type: integer
+        engine:
+          type: string
+        truncated:
+          type: boolean
+        created_at:
+          type: string
     RagDocument:
       type: object
       required: [document_id, project_id, index]
@@ -2993,10 +3060,10 @@ components:
         device:
           type: string
         engine:
-          type: string
+          type: [string, "null"]
           enum: [mock, insightface]
         modelVersion:
-          type: string
+          type: [string, "null"]
           example: buffalo_l
     FaceBBox:
       type: object
@@ -3065,7 +3132,7 @@ components:
           minItems: 512
           maxItems: 512
         score:
-          type: number
+          type: [number, "null"]
     FaceEmbedResponse:
       type: object
       required: [modelVersion, faces]
@@ -3092,7 +3159,7 @@ components:
         ok:
           type: boolean
         reason:
-          type: string
+          type: [string, "null"]
         scores:
           type: object
           additionalProperties: true
@@ -3112,7 +3179,7 @@ components:
         passed:
           type: boolean
         reason:
-          type: string
+          type: [string, "null"]
         scores:
           type: object
           additionalProperties: true
@@ -3171,9 +3238,9 @@ components:
         device:
           type: string
         engine:
-          type: string
+          type: [string, "null"]
         modelId:
-          type: string
+          type: [string, "null"]
     VisionDetection:
       type: object
       required: [bbox, confidence, label, classId]
@@ -3192,7 +3259,7 @@ components:
         classId:
           type: integer
         trackId:
-          type: integer
+          type: [integer, "null"]
           description: Reserved; unset for stateless HTTP detect
     VisionDetectJsonRequest:
       type: object
@@ -3228,12 +3295,12 @@ components:
           items:
             $ref: "#/components/schemas/VisionDetection"
         classList:
-          type: array
+          type: [array, "null"]
           items:
             type: string
           description: Echoed from registry materialize sidecar when present
         metrics:
-          type: object
+          type: [object, "null"]
           additionalProperties: true
     VisionReloadResponse:
       type: object
@@ -3244,7 +3311,7 @@ components:
         engine:
           type: string
         modelId:
-          type: string
+          type: [string, "null"]
         modelLoaded:
           type: boolean
     VisionDetectBatchJsonRequest:
@@ -3287,19 +3354,19 @@ components:
         engine:
           type: string
         path:
-          type: string
+          type: [string, "null"]
         available:
           type: boolean
         default:
           type: boolean
         classList:
-          type: array
+          type: [array, "null"]
           items:
             type: string
         version:
-          type: string
+          type: [string, "null"]
         metrics:
-          type: object
+          type: [object, "null"]
           additionalProperties: true
         fromRegistry:
           type: boolean
@@ -3327,9 +3394,9 @@ components:
           type: string
           example: registry
         backend:
-          type: string
+          type: [string, "null"]
         trainBackend:
-          type: string
+          type: [string, "null"]
     RegistryReadyOut:
       type: object
       required: [ready, backend]
@@ -3339,17 +3406,17 @@ components:
         backend:
           type: string
         dataDir:
-          type: string
+          type: [string, "null"]
         trainBackend:
-          type: string
+          type: [string, "null"]
         storeOk:
-          type: boolean
+          type: [boolean, "null"]
           description: fs/s3 store probe result (mock always true)
         trainOk:
-          type: boolean
+          type: [boolean, "null"]
           description: stub always true; ultralytics true when import succeeds
         detail:
-          type: string
+          type: [string, "null"]
           description: Human-readable reason when ready=false
     ModelVersionEntry:
       type: object
@@ -3360,23 +3427,23 @@ components:
         version:
           type: string
         sha256:
-          type: string
+          type: [string, "null"]
         storageUri:
-          type: string
+          type: [string, "null"]
         fileSizeBytes:
-          type: integer
+          type: [integer, "null"]
         classList:
-          type: array
+          type: [array, "null"]
           items:
             type: string
         metrics:
-          type: object
+          type: [object, "null"]
           additionalProperties: true
         framework:
-          type: string
+          type: [string, "null"]
           description: e.g. ultralytics | onnx
         task:
-          type: string
+          type: [string, "null"]
           description: e.g. detect | pose
         isCurrent:
           type: boolean
@@ -3385,12 +3452,12 @@ components:
           enum: [staging, production]
           description: production once activated; kept after a newer version is promoted
         createdAt:
-          type: string
+          type: [string, "null"]
           format: date-time
         materializedPath:
-          type: string
+          type: [string, "null"]
         materializeDetail:
-          type: string
+          type: [string, "null"]
     ModelSummary:
       type: object
       required: [modelKey, currentVersion, versionCount]
@@ -3418,7 +3485,7 @@ components:
         currentVersion:
           type: string
         previousProductionVersion:
-          type: string
+          type: [string, "null"]
           description: Production version replaced by the latest activate
         versions:
           type: array
@@ -3475,17 +3542,19 @@ components:
         materialized:
           type: boolean
         materializedPath:
-          type: string
+          type: [string, "null"]
         metaPath:
-          type: string
+          type: [string, "null"]
         reloadNotified:
           type: boolean
         detail:
-          type: string
+          type: [string, "null"]
         entry:
-          $ref: "#/components/schemas/ModelVersionEntry"
+          oneOf:
+            - $ref: "#/components/schemas/ModelVersionEntry"
+            - type: "null"
         rolledBackFrom:
-          type: string
+          type: [string, "null"]
           description: Production version replaced by rollback
     ModelRollbackRequest:
       type: object
@@ -3505,9 +3574,9 @@ components:
         bytes:
           type: integer
         path:
-          type: string
+          type: [string, "null"]
         createdAt:
-          type: string
+          type: [string, "null"]
           format: date-time
     ProjectCopyRequest:
       type: object
@@ -3584,11 +3653,11 @@ components:
       type: object
       properties:
         modelKey:
-          type: string
+          type: [string, "null"]
         baseVersion:
-          type: string
+          type: [string, "null"]
         datasetUri:
-          type: string
+          type: [string, "null"]
         epochs:
           type: integer
           default: 1
@@ -3596,7 +3665,7 @@ components:
           type: integer
           default: 640
         notes:
-          type: string
+          type: [string, "null"]
     TrainJob:
       type: object
       required: [jobId, status]
@@ -3607,22 +3676,22 @@ components:
           type: string
           enum: [queued, running, completed, failed, cancelled]
         modelKey:
-          type: string
+          type: [string, "null"]
         baseVersion:
-          type: string
+          type: [string, "null"]
         datasetUri:
-          type: string
+          type: [string, "null"]
         epochs:
-          type: integer
+          type: [integer, "null"]
         imgsz:
-          type: integer
+          type: [integer, "null"]
         notes:
-          type: string
+          type: [string, "null"]
         metrics:
-          type: object
+          type: [object, "null"]
           additionalProperties: true
         error:
-          type: string
+          type: [string, "null"]
         logs:
           type: array
           items:
@@ -3632,10 +3701,10 @@ components:
           items:
             $ref: "#/components/schemas/TrainEpochPoint"
         createdAt:
-          type: string
+          type: [string, "null"]
           format: date-time
         updatedAt:
-          type: string
+          type: [string, "null"]
           format: date-time
     TrainEpochPoint:
       type: object
@@ -3644,9 +3713,9 @@ components:
         epoch:
           type: integer
         loss:
-          type: number
+          type: [number, "null"]
         accuracy:
-          type: number
+          type: [number, "null"]
     TrainJobListResponse:
       type: object
       required: [items]
@@ -3659,14 +3728,14 @@ components:
       type: object
       properties:
         name:
-          type: string
+          type: [string, "null"]
         utilization:
-          type: number
-          description: Percent 0-100 when a worker reported it
+          type: [number, "null"]
+          description: Percent 0-100 when a worker reported it; null when it did not
         memoryUsedMb:
-          type: integer
+          type: [integer, "null"]
         memoryTotalMb:
-          type: integer
+          type: [integer, "null"]
     TrainWorker:
       type: object
       required: [workerId]
@@ -3677,16 +3746,18 @@ components:
           type: string
           enum: [idle, busy, unavailable, offline]
         backend:
-          type: string
+          type: [string, "null"]
         currentJobId:
-          type: string
+          type: [string, "null"]
         gpu:
-          $ref: "#/components/schemas/GpuStatus"
+          oneOf:
+            - $ref: "#/components/schemas/GpuStatus"
+            - type: "null"
         reportedAt:
-          type: string
+          type: [string, "null"]
           format: date-time
         detail:
-          type: string
+          type: [string, "null"]
     TrainWorkerReport:
       type: object
       required: [workerId]
@@ -3697,13 +3768,15 @@ components:
           type: string
           enum: [idle, busy, unavailable, offline]
         backend:
-          type: string
+          type: [string, "null"]
         currentJobId:
-          type: string
+          type: [string, "null"]
         gpu:
-          $ref: "#/components/schemas/GpuStatus"
+          oneOf:
+            - $ref: "#/components/schemas/GpuStatus"
+            - type: "null"
         detail:
-          type: string
+          type: [string, "null"]
     TrainWorkersResponse:
       type: object
       required: [available, detail]
@@ -3736,9 +3809,9 @@ components:
         summary:
           type: string
         requestPreview:
-          type: string
+          type: [string, "null"]
         responsePreview:
-          type: string
+          type: [string, "null"]
     PlaygroundEvent:
       type: object
       required: [id, lab, action, summary, createdAt]
@@ -3755,9 +3828,9 @@ components:
         summary:
           type: string
         requestPreview:
-          type: string
+          type: [string, "null"]
         responsePreview:
-          type: string
+          type: [string, "null"]
         createdAt:
           type: string
           format: date-time

@@ -34,6 +34,7 @@ from ai_core_common.observability import (
     configure_logging,
     metrics_response,
 )
+from ai_core_common.errors import install_error_envelope
 from ai_core_common.security import cors_options, enforce_production, is_production, production_problems
 from app.core.settings import Settings, get_settings
 from app.jobs.executor import build_executor
@@ -153,7 +154,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AI Core Management",
-    version="0.14.0",
+    version="0.15.0",
     description=(
         "Ops Console BFF: status, reverse proxy, async jobs, per-project limits, "
         "projects, audit, and project-scoped dataset and gallery images, plus OCR "
@@ -356,6 +357,9 @@ app.include_router(stream.router)
 app.include_router(guardrails.router)
 app.include_router(inference.router)
 app.include_router(proxy.router)
+
+
+install_error_envelope(app)
 
 
 def run() -> None:

@@ -12,16 +12,21 @@ GPU posts. There is no table named ``gpu``.
 
 from __future__ import annotations
 
-from app.ops.migrate import check, migrate
+from app.ops.migrate import check, migrate, selected
 
 
 def ensure_schema(conn, auto_migrate: bool | None = None) -> None:
-    """Apply pending migrations (OPS_AUTO_MIGRATE=true) or require none are pending."""
-    if auto_migrate is None:
-        from app.core.settings import get_settings
+    """Apply pending migrations (OPS_AUTO_MIGRATE=true) or require none are pending.
 
-        auto_migrate = get_settings().ops_auto_migrate
+    The pgvector track is included only when RAG_VECTOR_BACKEND=pgvector.
+    """
+    from app.core.settings import get_settings
+
+    settings = get_settings()
+    if auto_migrate is None:
+        auto_migrate = settings.ops_auto_migrate
+    apply, known = selected(settings.rag_vector_backend)
     if auto_migrate:
-        migrate(conn)
+        migrate(conn, apply, known)
     else:
-        check(conn)
+        check(conn, apply, known)

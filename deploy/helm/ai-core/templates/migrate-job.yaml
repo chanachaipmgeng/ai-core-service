@@ -1,0 +1,42 @@
+{{- if eq .Values.mgmt.migrations "hook" }}
+{{- if not .Values.secrets.existingSecret }}
+{{- fail "mgmt.migrations=hook runs before chart resources exist; set secrets.existingSecret" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ai-core.fullname" . }}-migrate
+  labels:
+    {{- include "ai-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "ai-core.selector" (dict "root" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "ai-core.image" (dict "root" . "name" .Values.mgmt.image) }}
+          command: ["python", "-m", "app.ops.migrate", "up"]
+          env:
+            - name: OPS_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: {{ include "ai-core.secretName" . }}, key: OPS_DATABASE_URL } }
+          securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+{{- end }}

@@ -2,6 +2,8 @@ fastapi==0.165.0
 uvicorn[standard]==0.54.0
 httpx==0.29.0
 psycopg[binary]==3.3.9
+# JOB_QUEUE_BACKEND=redis / CONTROLS_BACKEND=redis (the Helm chart default for several replicas).
+redis==5.2.1
 pydantic==2.13.5
 pydantic-settings==2.16.3
 pytest==9.1.1

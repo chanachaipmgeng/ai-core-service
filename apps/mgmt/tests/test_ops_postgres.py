@@ -166,6 +166,8 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
         }
         assert tables == {
             "schema_migrations",
+            "stream_sources",
+            "guardrail_evals",
             "projects",
             "api_keys",
             "usage_logs",

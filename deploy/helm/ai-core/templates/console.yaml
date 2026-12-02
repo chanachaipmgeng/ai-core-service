@@ -1,0 +1,94 @@
+{{- if .Values.console.enabled }}
+{{- $sel := dict "root" . "component" "console" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+data:
+  default.conf: |
+    # The console calls only the BFF. No upstream /proxy/* routes: NetworkPolicy blocks them anyway.
+    # nginx holds no key: it forwards the X-API-Key the operator pasted (ADR-017).
+    server {
+        listen {{ .Values.console.port }};
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+        location /v1/ {
+            proxy_pass http://{{ include "ai-core.svc" (dict "root" . "component" "mgmt") }}:8093;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-API-Key $http_x_api_key;
+            proxy_set_header X-Tenant-Id $http_x_tenant_id;
+            proxy_set_header X-Request-Id $http_x_request_id;
+            proxy_read_timeout 120s;
+            client_max_body_size 32m;
+        }
+        location = /health {
+            proxy_pass http://{{ include "ai-core.svc" (dict "root" . "component" "mgmt") }}:8093/health;
+        }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels:
+    {{- include "ai-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: console
+spec:
+  selector: {{- include "ai-core.selector" $sel | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.console.port }}, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ai-core.svc" $sel }}
+  labels:
+    {{- include "ai-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: console
+spec:
+  replicas: {{ .Values.console.replicas }}
+  selector:
+    matchLabels: {{- include "ai-core.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ai-core.labels" . | nindent 8 }}
+        app.kubernetes.io/component: console
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: console
+          image: {{ include "ai-core.image" (dict "root" . "name" .Values.console.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ .Values.console.port }} }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 20
+          resources: {{- toYaml .Values.console.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: conf, mountPath: /etc/nginx/conf.d }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: conf
+          configMap: { name: {{ include "ai-core.svc" $sel }} }
+        - { name: tmp, emptyDir: {} }
+{{- end }}

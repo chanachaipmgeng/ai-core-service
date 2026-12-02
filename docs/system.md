@@ -22,6 +22,9 @@ Each process has `/health` and `/ready`. CI stays on mock and stub (`FACE_ENGINE
 - `GET /v1/mgmt/status`, `GET /v1/mgmt/catalog`
 - `/v1/core/{gateway,face,vision,registry}/*` reverse proxy
 - `POST /v1/core/jobs` returns `job_id`. Poll `GET /v1/core/jobs/{job_id}` or pass `webhook_url`. Queue is `JOB_QUEUE_BACKEND=memory` (worker inside the BFF) or `redis` (`python -m app.jobs.worker`). Train hands off when `JOB_TRAIN_EXECUTOR=registry`. OCR and RAG run when the payload has work. Video and stream jobs record status only
+  - A run that raises (crash, upstream 5xx or unreachable) is re-queued with exponential backoff (`JOB_RETRY_BASE_SECONDS`, capped at `JOB_RETRY_MAX_SECONDS`) until `JOB_MAX_ATTEMPTS`, then ends `failed` with `dead_letter: true` and the webhook fires once. A failure the executor reports (bad payload, unknown source, registry 4xx) is final. `GET /v1/mgmt/jobs/dead-letter` (service key) lists dead letters; `POST /v1/core/jobs/{job_id}/retry` re-queues a failed job of the caller's project
+  - `Idempotency-Key` (per project): the same key and body returns the original job with 200 and `Idempotent-Replayed: true`; the same key with another body is 409
+  - Several BFF replicas: use `JOB_QUEUE_BACKEND=redis` with the separate worker. With the Postgres ops store and the memory queue, a job is claimed only by the replica that accepted it, and a restarting replica re-queues every `running` row
 - `POST /v1/core/ocr` and `POST /v1/core/ocr/batch` — UTF-8, a digital PDF text layer (`pypdf`), scanned PDF pages (`pypdfium2` then RapidOCR), PNG/JPEG pixels (RapidOCR). `live_model` stays false
 - `POST /v1/core/rag/documents`, `/query`, `/ingest` — chunk, embed, cosine-plus-lexical rerank for one `project_id`. Default embedder is the local hash. `RAG_EMBED_BACKEND=gateway` calls the gateway and does not fall back
 - `POST /v1/core/stream/sources` — register `rtsp`, `webrtc`, or `audio`. `ingest` stays false
@@ -37,11 +40,11 @@ Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Tr
 
 ## Postgres
 
-`OPS_STORE_BACKEND=postgres` is the same ops store. Mgmt compose starts Postgres 16. Tables come from versioned SQL migrations in `apps/mgmt/app/ops/migrations` (ADR-018; `OPS_AUTO_MIGRATE=true` applies them at startup, `python -m app.ops.migrate up` applies them as a deploy step). No vector extension:
+`OPS_STORE_BACKEND=postgres` is the same ops store. Mgmt compose starts Postgres 16. Tables come from versioned SQL migrations in `apps/mgmt/app/ops/migrations` (ADR-018; `OPS_AUTO_MIGRATE=true` applies them at startup, `python -m app.ops.migrate up` applies them as a deploy step). No vector extension unless `RAG_VECTOR_BACKEND=pgvector` (ADR-022: the `migrations_pgvector` track adds a `vector` column and Postgres returns the nearest candidates for the rerank):
 
-`schema_migrations`, `projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF).
+`schema_migrations`, `projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF), `stream_sources`, `guardrail_evals`.
 
-On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations and guardrail eval results stay in the BFF process. In-flight count and the half-open probe reset on process start.
+On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations (`stream_sources`) and guardrail evals (`guardrail_evals`) are ops-store rows, so every BFF replica and the Redis worker see them (ADR-021). In-flight count and the half-open probe reset on process start.
 
 `memory` and `fs` keep the rate window, spent tokens, and circuit breaker in the process. `fs` writes the RAG index to `OPS_STORE_DIR/rag.json`.
 

@@ -1,17 +1,18 @@
 """Register a stream source and record a status job.
 
 Nothing here opens RTSP, WebRTC, or an audio file, and nothing is sent to STT.
+Registrations live in the ops store, so every BFF replica and the Redis worker see them.
 """
 
 from __future__ import annotations
 
-import threading
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from app.jobs.models import Execution, Job
+from app.ops.binding import get_ops_store, reset_ops_store
 
 _SCHEMES = {
     "rtsp": {"rtsp", "rtsps"},
@@ -52,24 +53,18 @@ class StreamSource:
         }
 
 
-@dataclass
 class StreamStore:
-    _lock: threading.Lock = field(default_factory=threading.Lock)
-    _sources: dict[tuple[str, str], StreamSource] = field(default_factory=dict)
+    """Stream registrations in the ops store (memory, fs, or postgres ``stream_sources``)."""
 
     def add(self, source: StreamSource) -> None:
-        with self._lock:
-            self._sources[(source.project_id, source.source_id)] = source
+        get_ops_store().add_stream_source(asdict(source))
 
     def get(self, project_id: str, source_id: str) -> StreamSource | None:
-        with self._lock:
-            return self._sources.get((project_id, source_id))
+        row = get_ops_store().get_stream_source(project_id, source_id)
+        return StreamSource(**row) if row else None
 
     def list(self, project_id: str) -> list[StreamSource]:
-        with self._lock:
-            rows = [row for (owner, _), row in self._sources.items() if owner == project_id]
-        rows.sort(key=lambda row: row.created_at)
-        return rows
+        return [StreamSource(**row) for row in get_ops_store().list_stream_sources(project_id)]
 
 
 _store = StreamStore()
@@ -80,8 +75,8 @@ def get_stream_store() -> StreamStore:
 
 
 def reset_stream_store() -> None:
-    global _store
-    _store = StreamStore()
+    """Tests: drop the bound ops store so the next call starts empty."""
+    reset_ops_store()
 
 
 def register_source(*, project_id: str, name: str, kind: str, url: str) -> StreamSource:

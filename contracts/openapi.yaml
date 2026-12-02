@@ -22,8 +22,9 @@ info:
     On postgres, spent tokens are rebuilt from usage_logs at startup.
     memory and fs keep the rate window, spent tokens, and circuit breaker in the process.
     The RAG index uses that same backend (process memory, OPS_STORE_DIR/rag.json, or rag_documents
-    and rag_chunks). Embeddings are JSON and cosine runs in the BFF. No vector extension and no GraphRAG.
-    Stream registrations and guardrail evals stay in memory.
+    and rag_chunks). Embeddings are JSON and cosine runs in the BFF; with RAG_VECTOR_BACKEND=pgvector
+    Postgres returns the nearest candidates (retrieval=pgvector) and the BFF reranks them. No GraphRAG.
+    Stream registrations and guardrail evals use that same backend.
     GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. Postgres keeps the last report.
     OCR reads UTF-8 text, a digital PDF text layer (pypdf), scanned PDF pages
     (pypdfium2 raster plus RapidOCR, CPU), and PNG/JPEG pixels (RapidOCR, CPU).
@@ -1101,12 +1102,25 @@ paths:
         The key's project_id is stored on the job. Optional webhook_url is invoked
         after a terminal status. Rate limit, token quota, and the per-project
         circuit breaker apply before the job is queued.
+        A run that raises (crash, upstream outage) is re-queued with exponential
+        backoff until JOB_MAX_ATTEMPTS, then ends failed with dead_letter=true. A
+        failure the executor reports (bad payload, upstream 4xx) is final.
+        With Idempotency-Key, the same key and body returns the original job (200,
+        Idempotent-Replayed: true); the same key with another body is 409.
       operationId: createCoreJob
       servers:
         - url: http://localhost:8093
       security:
         - ApiKeyAuth: []
         - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9._:-]{1,128}$"
+          description: Scoped to the caller's project.
       requestBody:
         required: true
         content:
@@ -1128,6 +1142,17 @@ paths:
                   type: string
                   format: binary
       responses:
+        "200":
+          description: Idempotent replay of the job this key created
+          headers:
+            Idempotent-Replayed:
+              schema:
+                type: string
+                enum: ["true"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
         "202":
           description: Job accepted
           content:
@@ -1140,6 +1165,12 @@ paths:
           $ref: "#/components/responses/MgmtError"
         "403":
           $ref: "#/components/responses/MgmtError"
+        "409":
+          description: Idempotency-Key reused with a different request body (idempotency_conflict)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
         "413":
           $ref: "#/components/responses/MgmtError"
         "429":
@@ -1154,6 +1185,80 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MgmtError"
+  /v1/core/jobs/{job_id}/retry:
+    post:
+      tags: [jobs]
+      summary: Re-queue a failed job of the caller's project
+      description: |
+        Resets attempts and dead_letter and queues the job again. Only status=failed
+        can be retried (409 otherwise). Another project's job is 404.
+      operationId: retryCoreJob
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Job queued again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreJob"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+        "409":
+          $ref: "#/components/responses/MgmtError"
+        "503":
+          $ref: "#/components/responses/MgmtError"
+  /v1/mgmt/jobs/dead-letter:
+    get:
+      tags: [jobs]
+      summary: Jobs that failed after every retry (service key)
+      operationId: listDeadLetterJobs
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project_id:
+                    type: string
+                    nullable: true
+                  count:
+                    type: integer
+                  jobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CoreJob"
+        "401":
+          $ref: "#/components/responses/MgmtError"
   /v1/core/jobs/{job_id}:
     get:
       tags: [jobs]
@@ -1306,7 +1411,7 @@ paths:
         or postgres (rag_documents and rag_chunks, embeddings as JSON). Query reads
         that index. Default embedder is a token hash (engine=hash, live_model=false).
         RAG_EMBED_BACKEND=gateway calls the gateway POST /v1/embeddings and does not
-        fall back to the hash. This is not GraphRAG, not Neo4j, and not a vector extension.
+        fall back to the hash. This is not GraphRAG and not Neo4j. The optional pgvector retrieval only changes which chunks reach the rerank.
       operationId: createCoreRagDocument
       servers:
         - url: http://localhost:8093
@@ -2502,6 +2607,22 @@ components:
         updated_at:
           type: string
           format: date-time
+        attempts:
+          type: integer
+          description: Runs started so far.
+        max_attempts:
+          type: integer
+        next_attempt_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a queued retry becomes claimable.
+        dead_letter:
+          type: boolean
+          description: Failed after max_attempts on a transient error. POST .../retry re-queues it.
+        idempotency_key:
+          type: string
+          nullable: true
     OcrDocument:
       type: object
       properties:
@@ -2602,6 +2723,13 @@ components:
           enum: [memory, fs, postgres]
         embed:
           $ref: "#/components/schemas/RagEmbed"
+        retrieval:
+          type: string
+          enum: [scan, pgvector]
+          description: >-
+            scan ranks every comparable chunk of the project in the BFF. pgvector
+            (RAG_VECTOR_BACKEND=pgvector, Postgres only) takes the nearest candidates from
+            Postgres by cosine distance and reranks those.
         reranker:
           type: string
           enum: [cosine_lexical]

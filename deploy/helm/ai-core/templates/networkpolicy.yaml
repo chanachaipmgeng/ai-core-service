@@ -1,0 +1,81 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+{{- $metrics := .Values.networkPolicy.metricsFrom }}
+# Upstreams: only the BFF and the Redis worker (and the registry, for the vision reload) get in.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ai-core.fullname" . }}-upstreams
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      ai-core/role: upstream
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [mgmt, worker] }
+    - from:
+        - podSelector:
+            matchLabels: {{- include "ai-core.selector" (dict "root" . "component" "registry") | nindent 14 }}
+      ports:
+        - { port: http }
+    {{- with $metrics }}
+    - from: {{- toYaml . | nindent 8 }}
+    {{- end }}
+---
+# The BFF: from bffFrom (any source when empty) and the console.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ai-core.fullname" . }}-mgmt
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "ai-core.selector" (dict "root" . "component" "mgmt") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: http }]
+      {{- with .Values.networkPolicy.bffFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+        - podSelector:
+            matchLabels: {{- include "ai-core.selector" (dict "root" $root "component" "console") | nindent 14 }}
+      {{- end }}
+    {{- with $metrics }}
+    - from: {{- toYaml . | nindent 8 }}
+    {{- end }}
+---
+# The worker serves nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ai-core.fullname" . }}-worker
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "ai-core.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress: []
+{{- if .Values.console.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ai-core.fullname" . }}-console
+  labels: {{- include "ai-core.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "ai-core.selector" (dict "root" . "component" "console") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: http }]
+      {{- with .Values.networkPolicy.consoleFrom }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

@@ -7,11 +7,20 @@ CI does not install redis; the default backend stays memory.
 
 from __future__ import annotations
 
+import time
+
 from app.jobs.models import TERMINAL_STATUSES, Job
+from app.jobs.queue import DuplicateIdempotencyKey
 
 _PENDING = "ai-core:jobs:pending"
 _JOB = "ai-core:job:{job_id}"
 _ACTIVE = "ai-core:active:{project_id}"
+# Retries wait here (score = unix time due) until claim_next moves them to _PENDING.
+_DELAYED = "ai-core:jobs:delayed"
+# Dead-lettered job ids (score = unix time).
+_DEAD = "ai-core:jobs:dead"
+_IDEMPOTENCY = "ai-core:idem:{project_id}:{key}"
+_IDEMPOTENCY_TTL = 7 * 24 * 3600
 
 
 class RedisJobQueue:
@@ -42,6 +51,15 @@ class RedisJobQueue:
         active_key = _ACTIVE.format(project_id=job.project_id)
         if max_active is not None and int(await client.scard(active_key)) >= max_active:
             return False
+        if job.idempotency_key:
+            claimed = await client.set(
+                _IDEMPOTENCY.format(project_id=job.project_id, key=job.idempotency_key),
+                job.job_id,
+                nx=True,
+                ex=_IDEMPOTENCY_TTL,
+            )
+            if not claimed:
+                raise DuplicateIdempotencyKey(job.idempotency_key)
         await client.set(_JOB.format(job_id=job.job_id), job.to_json())
         await client.sadd(active_key, job.job_id)
         await client.lpush(_PENDING, job.job_id)
@@ -62,9 +80,14 @@ class RedisJobQueue:
             await client.srem(active, job.job_id)
         else:
             await client.sadd(active, job.job_id)
+        if job.dead_letter:
+            await client.zadd(_DEAD, {job.job_id: time.time()})
+        else:
+            await client.zrem(_DEAD, job.job_id)
 
     async def claim_next(self) -> Job | None:
         client = await self._redis()
+        await self._release_due(client)
         item = await client.brpop(_PENDING, timeout=1)
         if not item:
             return None
@@ -74,3 +97,31 @@ class RedisJobQueue:
     async def count_active(self, project_id: str) -> int:
         client = await self._redis()
         return int(await client.scard(_ACTIVE.format(project_id=project_id)))
+
+    async def requeue(self, job: Job, delay_seconds: float) -> None:
+        await self.save(job)
+        client = await self._redis()
+        await client.zadd(_DELAYED, {job.job_id: time.time() + max(0.0, delay_seconds)})
+
+    async def _release_due(self, client) -> None:
+        due = await client.zrangebyscore(_DELAYED, "-inf", time.time())
+        for job_id in due:
+            # zrem returns 1 for exactly one worker, so a due job is pushed once.
+            if await client.zrem(_DELAYED, job_id):
+                await client.lpush(_PENDING, job_id)
+
+    async def find_idempotent(self, project_id: str, key: str) -> Job | None:
+        client = await self._redis()
+        job_id = await client.get(_IDEMPOTENCY.format(project_id=project_id, key=key))
+        return await self.get(job_id) if job_id else None
+
+    async def list_dead_letter(self, project_id: str | None, limit: int) -> list[Job]:
+        client = await self._redis()
+        jobs: list[Job] = []
+        for job_id in await client.zrevrange(_DEAD, 0, -1):
+            job = await self.get(job_id)
+            if job and (project_id is None or job.project_id == project_id):
+                jobs.append(job)
+                if len(jobs) >= limit:
+                    break
+        return jobs

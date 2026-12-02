@@ -230,18 +230,20 @@ def test_target_capacity_is_checked_first(monkeypatch: pytest.MonkeyPatch):
     import app.services.project_copy as project_copy
 
     monkeypatch.setattr(project_copy, "MEDIA_CAP", 2)
-    monkeypatch.setattr(project_copy, "_MAX_CHUNKS_PER_PROJECT", 1)
-    with mgmt_client(monkeypatch) as client:
+    with mgmt_client(monkeypatch, RAG_MAX_CHUNKS_PER_PROJECT="1") as client:
         ids = [_upload(client, "media-a")["imageId"] for _ in range(2)]
         _upload(client, "media-b")
         response = _copy(client, kind="media", fromProjectId="media-a", toProjectId="media-b", ids=ids)
         assert response.status_code == 413
         assert len(client.get("/v1/mgmt/media", headers=SERVICE, params={"project_id": "media-b"}).json()["items"]) == 1
 
-        docs = [_ingest(client, ALPHA, f"pump {i}") for i in range(2)]
+        # One chunk per project: beta already holds its one, so copying alpha's is refused.
+        own = _ingest(client, BETA, "valve on line two")
+        docs = [_ingest(client, ALPHA, "pump 0")]
         response = _copy(client, kind="rag", fromProjectId="alpha", toProjectId="beta", ids=docs)
         assert response.status_code == 413
-        assert client.get("/v1/core/rag/documents", headers=BETA).json()["documents"] == []
+        kept = client.get("/v1/core/rag/documents", headers=BETA).json()["documents"]
+        assert [row["document_id"] for row in kept] == [own]
 
 
 def test_fs_copy_survives_a_restart(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

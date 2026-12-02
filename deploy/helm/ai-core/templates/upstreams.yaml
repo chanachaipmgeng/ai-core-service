@@ -1,0 +1,127 @@
+{{- /* gateway, face, vision, registry: reachable only from the BFF and the worker (networkpolicy.yaml). */}}
+{{- $root := . }}
+{{- range $name := list "gateway" "face" "vision" "registry" }}
+{{- $c := index $root.Values $name }}
+{{- if $c.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ai-core.svc" (dict "root" $root "component" $name) }}
+  labels:
+    {{- include "ai-core.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  type: ClusterIP
+  selector: {{- include "ai-core.selector" (dict "root" $root "component" $name) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $c.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ai-core.svc" (dict "root" $root "component" $name) }}
+  labels:
+    {{- include "ai-core.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  replicas: {{ $c.replicas }}
+  {{- if or (eq $name "registry") (and (eq $name "vision") $root.Values.persistence.models.enabled) }}
+  strategy: { type: Recreate }
+  {{- end }}
+  selector:
+    matchLabels: {{- include "ai-core.selector" (dict "root" $root "component" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ai-core.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $name }}
+        ai-core/role: upstream
+    spec:
+      automountServiceAccountToken: false
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      {{- with $c.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "ai-core.image" (dict "root" $root "name" $c.image) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $c.port }} }
+          env:
+            {{- include "ai-core.commonEnv" $root | nindent 12 }}
+            - name: CORE_API_KEYS
+              valueFrom: { secretKeyRef: { name: {{ include "ai-core.secretName" $root }}, key: UPSTREAM_API_KEY } }
+            {{- if eq $name "gateway" }}
+            {{- include "ai-core.optionalSecretEnv" (dict "root" $root "keys" (list "GOOGLE_API_KEY" "OPENAI_API_KEY" "ELEVENLABS_API_KEY")) | nindent 12 }}
+            {{- end }}
+            {{- if eq $name "registry" }}
+            {{- include "ai-core.optionalSecretEnv" (dict "root" $root "keys" (list "REGISTRY_S3_ACCESS_KEY" "REGISTRY_S3_SECRET_KEY")) | nindent 12 }}
+            - name: REGISTRY_DATA_DIR
+              value: /data/registry
+            - name: TRAIN_WORK_DIR
+              value: /data/registry/train_work
+            - name: DATASET_STAGE_DIR
+              value: /data/registry/datasets
+            - name: REGISTRY_MATERIALIZE_DIR
+              value: /models
+            - name: VISION_RELOAD_URL
+              value: {{ printf "http://%s:%v/v1/vision/reload" (include "ai-core.svc" (dict "root" $root "component" "vision")) $root.Values.vision.port | quote }}
+            {{- end }}
+            {{- if eq $name "vision" }}
+            - name: VISION_MODELS_DIR
+              value: /models
+            {{- end }}
+            {{- range $k, $v := $c.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          {{- include "ai-core.probes" $root | nindent 10 }}
+          resources:
+            {{- $res := deepCopy $c.resources }}
+            {{- if gt (int (default 0 $c.gpu)) 0 }}
+            {{- $_ := set $res "limits" (merge (dict "nvidia.com/gpu" $c.gpu) (default (dict) $res.limits)) }}
+            {{- end }}
+            {{- toYaml $res | nindent 12 }}
+          securityContext: {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: home, mountPath: /home/app }
+            {{- if eq $name "registry" }}
+            - { name: app-data, mountPath: /app/data }
+            - { name: registry-data, mountPath: /data/registry }
+            {{- end }}
+            {{- if or (eq $name "registry") (eq $name "vision") }}
+            - { name: models, mountPath: /models }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: home, emptyDir: {} }
+        {{- if eq $name "registry" }}
+        - { name: app-data, emptyDir: {} }
+        - name: registry-data
+          {{- if $root.Values.persistence.registryData.enabled }}
+          persistentVolumeClaim: { claimName: {{ include "ai-core.fullname" $root }}-registry-data }
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        {{- if or (eq $name "registry") (eq $name "vision") }}
+        - name: models
+          {{- if $root.Values.persistence.models.enabled }}
+          persistentVolumeClaim: { claimName: {{ include "ai-core.fullname" $root }}-models }
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+{{- end }}
+{{- end }}

@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     breaker_failure_threshold: int = 5
     breaker_recovery_seconds: float = 30.0
     breaker_max_inflight: int = 8
+    # CONTROLS_BACKEND=redis: an in-flight slot whose finish never arrives (crash, cancelled request)
+    # is released after this long. Keep it above the longest request (proxy timeout is 120s).
+    controls_inflight_lease_seconds: float = 150.0
     # memory (default; Redis is not in compose) or redis. Not both, and not a second broker.
     job_queue_backend: str = "memory"
     controls_backend: str = "memory"
@@ -77,6 +80,11 @@ class Settings(BaseSettings):
     job_webhook_secret: str = ""
     job_max_body_bytes: int = 5_000_000
     job_max_active_per_project: int = 4
+    # A run that raises (crash, upstream outage) is re-queued with backoff until this many runs.
+    # A failure the executor reports (bad payload, unknown source, upstream 4xx) is final.
+    job_max_attempts: int = 3
+    job_retry_base_seconds: float = 2.0
+    job_retry_max_seconds: float = 300.0
     # memory (default, pytest) | fs | postgres. Postgres is this store, not a second directory.
     # The RAG index uses this same backend (process, OPS_STORE_DIR/rag.json, or rag_* tables).
     ops_store_backend: str = "memory"
@@ -86,6 +94,11 @@ class Settings(BaseSettings):
     ops_auto_migrate: bool = True
     # hash (default, pytest) or gateway (HTTP call to the existing embeddings route).
     rag_embed_backend: str = "hash"
+    # json (default): embeddings are JSON and cosine runs in the BFF over the project's chunks.
+    # pgvector: OPS_STORE_BACKEND=postgres with the vector extension; Postgres returns the nearest
+    # candidates and the BFF reranks only those (ADR-022).
+    rag_vector_backend: str = "json"
+    rag_max_chunks_per_project: int = 2000
     rag_chunk_size: int = 480
     rag_chunk_overlap: int = 80
     # Empty means the adapter is not configured. Triton is never marked live.

@@ -1,0 +1,14 @@
+ai-core {{ .Chart.AppVersion }} installed as {{ include "ai-core.fullname" . }}.
+
+BFF (the only door): http://{{ include "ai-core.svc" (dict "root" . "component" "mgmt") }}:8093
+{{- if .Values.networkPolicy.enabled }}
+gateway, face, vision and registry accept traffic only from the BFF and the worker (NetworkPolicy).
+{{- end }}
+{{- if and (eq .Values.mgmt.opsStoreBackend "postgres") (eq .Values.mgmt.jobQueueBackend "redis") (eq .Values.mgmt.controlsBackend "redis") }}
+Ops store postgres + queue/controls redis: safe for {{ .Values.mgmt.autoscaling.minReplicas }}+ BFF replicas.
+{{- else }}
+WARNING: run one BFF replica unless the ops store is postgres and the queue and controls are redis.
+{{- end }}
+{{- if not .Values.persistence.models.enabled }}
+NOTE: /models is an emptyDir; activated models do not survive a pod restart. Set persistence.models.enabled.
+{{- end }}

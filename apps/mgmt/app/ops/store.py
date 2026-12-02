@@ -75,8 +75,9 @@ STORE_NOTE = (
     "tokens, and circuit breaker in the process (CONTROLS_BACKEND=memory; Redis is that same swap). "
     "RAG documents and chunk embeddings for a project_id use this same backend: process memory, "
     "OPS_STORE_DIR/rag.json, or rag_documents and rag_chunks. Embeddings are JSON and cosine "
-    "runs in the BFF. There is no vector extension. Stream registrations and guardrail evals "
-    "stay in the process."
+    "runs in the BFF, or Postgres returns the nearest chunks with RAG_VECTOR_BACKEND=pgvector. "
+    "Stream registrations and guardrail evals "
+    "use this same backend too."
 )
 
 
@@ -142,6 +143,18 @@ class OpsStoreSurface(Protocol):
 
     def contains_secret(self, secret: str) -> bool: ...
 
+    # Stream registrations (status only) and guardrail eval results. Shared by every BFF replica
+    # and the Redis worker when the backend is fs or postgres.
+    def add_stream_source(self, row: dict) -> dict: ...
+
+    def get_stream_source(self, project_id: str, source_id: str) -> dict | None: ...
+
+    def list_stream_sources(self, project_id: str) -> list[dict]: ...
+
+    def put_guardrail_eval(self, project_id: str, model_key: str, version: str, record: dict) -> None: ...
+
+    def get_guardrail_eval(self, project_id: str, model_key: str, version: str) -> dict | None: ...
+
 
 def assemble_gpu_snapshot(reported: list[dict]) -> dict:
     """GPU snapshot from reported workers. The host adds no invented NVIDIA metrics."""
@@ -201,6 +214,8 @@ class OpsStore:
         self._usage: dict[str, dict] = {}
         self._gpu: dict[str, dict] = {}
         self._media: dict[str, dict] = {}
+        self._streams: dict[str, dict] = {}
+        self._evals: dict[str, dict] = {}
         if path is not None:
             self._load()
 
@@ -458,6 +473,33 @@ class OpsStore:
             self._persist()
             return removed
 
+    def add_stream_source(self, row: dict) -> dict:
+        with self._lock:
+            self._streams[str(row["source_id"])] = dict(row)
+            self._persist()
+            return dict(row)
+
+    def get_stream_source(self, project_id: str, source_id: str) -> dict | None:
+        with self._lock:
+            row = self._streams.get(source_id)
+            return dict(row) if row and row["project_id"] == project_id else None
+
+    def list_stream_sources(self, project_id: str) -> list[dict]:
+        with self._lock:
+            rows = [dict(row) for row in self._streams.values() if row["project_id"] == project_id]
+        rows.sort(key=lambda row: row["created_at"])
+        return rows
+
+    def put_guardrail_eval(self, project_id: str, model_key: str, version: str, record: dict) -> None:
+        with self._lock:
+            self._evals[_eval_key(project_id, model_key, version)] = dict(record)
+            self._persist()
+
+    def get_guardrail_eval(self, project_id: str, model_key: str, version: str) -> dict | None:
+        with self._lock:
+            row = self._evals.get(_eval_key(project_id, model_key, version))
+            return dict(row) if row else None
+
     def _load(self) -> None:
         path = self.path
         if path is None or not path.is_file():
@@ -484,6 +526,10 @@ class OpsStore:
         self._usage = {str(pid): dict(row) for pid, row in usage.items()} if isinstance(usage, dict) else {}
         self._gpu = {str(wid): dict(row) for wid, row in gpu.items()} if isinstance(gpu, dict) else {}
         self._media = {str(image_id): dict(row) for image_id, row in media.items()} if isinstance(media, dict) else {}
+        streams = data.get("streams") or {}
+        evals = data.get("guardrailEvals") or {}
+        self._streams = {str(sid): dict(row) for sid, row in streams.items()} if isinstance(streams, dict) else {}
+        self._evals = {str(key): dict(row) for key, row in evals.items()} if isinstance(evals, dict) else {}
 
     def _persist(self) -> None:
         path = self.path
@@ -497,6 +543,8 @@ class OpsStore:
             "usage": self._usage,
             "gpu": self._gpu,
             "media": self._media,
+            "streams": self._streams,
+            "guardrailEvals": self._evals,
         }
         blob = json.dumps(payload, indent=2, sort_keys=True)
         tmp = path.with_suffix(".json.tmp")
@@ -518,6 +566,11 @@ class OpsStore:
         else:
             blob = self.path.read_text(encoding="utf-8")
         return secret in blob
+
+
+def _eval_key(project_id: str, model_key: str, version: str) -> str:
+    # JSON object keys must be strings; the separator cannot appear in a project id.
+    return "\x1f".join((project_id, model_key, version))
 
 
 def clean_label(label: str | None) -> str:

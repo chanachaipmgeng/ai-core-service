@@ -1,0 +1,3 @@
+# CI: production defaults with an externally managed Secret.
+secrets:
+  existingSecret: ai-core-secrets

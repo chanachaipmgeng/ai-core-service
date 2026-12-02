@@ -39,6 +39,7 @@ from app.jobs.queue import build_queue
 from app.jobs.worker import run_worker
 from app.ops.identity import required_scope, resolve_caller, submitted_job_type
 from app.ops.artifacts import build_artifact_store
+from app.ops.binding import bind_ops_store
 from app.ops.preview import clip_bytes, error_text, input_preview, materialize
 from app.ops.store import OpsStoreSurface, build_ops_store
 from app.services.ocr_engine import require_image_ocr
@@ -97,6 +98,7 @@ async def lifespan(app: FastAPI):
         store.apply_policies(keys)
         app.state.keys = keys
         app.state.ops = store
+        bind_ops_store(store)
         bind_rag_store(build_rag_store(settings))
         app.state.artifacts = build_artifact_store(settings)
         app.state.controls = build_controls(settings, keys, store)
@@ -121,6 +123,7 @@ async def lifespan(app: FastAPI):
             if callable(close):
                 close()
         reset_rag_store()
+        bind_ops_store(None)
         await close_http_client()
 
 
@@ -157,7 +160,9 @@ async def core_guard(request: Request, call_next):
     ops_store = getattr(request.app.state, "ops", None)
     if not isinstance(ops_store, OpsStoreSurface):
         return error_response("misconfigured", "Ops store is not ready", 503, request_id)
-    caller = resolve_caller(raw_key, keys, ops_store)
+    # Store calls block (psycopg is synchronous). Run them off the event loop, or one replica
+    # stalls every in-flight request, /health included, while it waits on Postgres.
+    caller = await asyncio.to_thread(resolve_caller, raw_key, keys, ops_store)
     if caller is None:
         return error_response("unauthorized", "Invalid or missing X-API-Key", 401, request_id)
     project_id = caller.project_id
@@ -174,7 +179,7 @@ async def core_guard(request: Request, call_next):
             413,
             request_id,
         )
-        _audit(request, ops_store, response, started, tokens=0)
+        await _audit(request, ops_store, response, started, tokens=0)
         return response
     request.state.audit_input = input_preview(request, raw_body)
 
@@ -184,7 +189,7 @@ async def core_guard(request: Request, call_next):
         )
     except TokenCostError as exc:
         response = error_response("bad_request", str(exc), 400, request_id)
-        _audit(request, ops_store, response, started, tokens=0)
+        await _audit(request, ops_store, response, started, tokens=0)
         return response
 
     job_type = await submitted_job_type(request)
@@ -196,7 +201,7 @@ async def core_guard(request: Request, call_next):
             403,
             request_id,
         )
-        _audit(request, ops_store, response, started, tokens=0)
+        await _audit(request, ops_store, response, started, tokens=0)
         return response
 
     observe = is_upstream_call(request.url.path)
@@ -209,7 +214,7 @@ async def core_guard(request: Request, call_next):
             request_id,
             retry_after=decision.retry_after,
         )
-        _audit(request, ops_store, response, started, tokens=0)
+        await _audit(request, ops_store, response, started, tokens=0)
         return response
 
     ok = False
@@ -222,7 +227,7 @@ async def core_guard(request: Request, call_next):
         if decision.remaining_rate is not None:
             response.headers["X-RateLimit-Remaining"] = str(decision.remaining_rate)
         _raw, response = await materialize(response)
-        _audit(request, ops_store, response, started, tokens=token_cost)
+        await _audit(request, ops_store, response, started, tokens=token_cost)
         return response
     finally:
         await controls.finish(project_id, ok=ok, observe=observe)
@@ -243,7 +248,7 @@ def metrics() -> PlainTextResponse:
         raise HTTPException(status_code=404, detail="Not Found")
     return PlainTextResponse(metrics_response("mgmt"), media_type=METRICS_CONTENT_TYPE)
 
-def _audit(request: Request, store: OpsStoreSurface, response, started: float, *, tokens: int) -> None:
+async def _audit(request: Request, store: OpsStoreSurface, response, started: float, *, tokens: int) -> None:
     project_id = getattr(request.state, "project_id", None)
     if not project_id:
         return
@@ -251,7 +256,8 @@ def _audit(request: Request, store: OpsStoreSurface, response, started: float, *
     if not isinstance(raw, (bytes, bytearray)):
         raw = bytes(raw)
     output = clip_bytes(bytes(raw))
-    store.record_call(
+    await asyncio.to_thread(
+        store.record_call,
         {
             "projectId": project_id,
             "keyId": getattr(request.state, "key_id", None),
@@ -273,6 +279,7 @@ app.include_router(ops.router)
 app.include_router(media.router)
 app.include_router(cross_project.router)
 app.include_router(jobs.router)
+app.include_router(jobs.mgmt_router)
 app.include_router(ocr.router)
 app.include_router(rag.router)
 app.include_router(stream.router)

@@ -1,0 +1,18 @@
+# CI: GPU, persistence, ingress, migration hook, scoped NetworkPolicy sources.
+secrets:
+  existingSecret: ai-core-secrets
+mgmt:
+  migrations: hook
+face: { gpu: 1, image: ai-core-face-gpu }
+vision: { gpu: 1 }
+persistence:
+  models: { enabled: true }
+  registryData: { enabled: true }
+ingress:
+  enabled: true
+  className: nginx
+networkPolicy:
+  bffFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }
+  metricsFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }

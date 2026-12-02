@@ -9,7 +9,8 @@
 # Pytest keeps the memory ops store. CONTROLS_BACKEND=redis does not also write project_controls.
 services:
   postgres:
-    image: postgres:16-alpine
+    # RAG_VECTOR_BACKEND=pgvector needs the extension: OPS_POSTGRES_IMAGE=pgvector/pgvector:pg16
+    image: ${OPS_POSTGRES_IMAGE:-postgres:16-alpine}
     environment:
       POSTGRES_USER: ${OPS_POSTGRES_USER:-ai_core}
       POSTGRES_PASSWORD: ${OPS_POSTGRES_PASSWORD:-ai_core}
@@ -60,6 +61,7 @@ services:
       OPS_DATABASE_URL: ${OPS_DATABASE_URL:-postgresql://ai_core:ai_core@postgres:5432/ai_core}
       OPS_STORE_DIR: ${OPS_STORE_DIR:-/tmp/ai-core-ops}
       OPS_AUTO_MIGRATE: ${OPS_AUTO_MIGRATE:-true}
+      RAG_VECTOR_BACKEND: ${RAG_VECTOR_BACKEND:-json}
       GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:8088}
       FACE_URL: ${FACE_URL:-http://host.docker.internal:8089}
       VISION_URL: ${VISION_URL:-http://host.docker.internal:8090}

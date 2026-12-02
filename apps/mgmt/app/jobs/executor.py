@@ -14,7 +14,7 @@ from typing import Protocol
 
 from app.core.http_client import get_http_client
 from app.core.settings import Settings
-from app.jobs.models import Execution, Job
+from app.jobs.models import Execution, Job, PermanentJobError
 from app.services.ocr_engine import execute_ocr_job
 from app.services.rag import execute_rag_job
 from app.services.stream import execute_stream_job
@@ -88,7 +88,10 @@ class DefaultExecutor:
         response = await client.post(f"{base}/v1/train/jobs", json=job.payload or {}, headers=headers)
         if response.status_code >= 400:
             detail = (response.text or "")[:300]
-            raise RuntimeError(f"registry rejected train job: {response.status_code} {detail}")
+            message = f"registry rejected train job: {response.status_code} {detail}"
+            if response.status_code < 500:
+                raise PermanentJobError(message)
+            raise RuntimeError(message)
         payload = response.json()
         deadline = time.monotonic() + self._poll_seconds
         while str(payload.get("status") or "") not in _REGISTRY_TERMINAL and time.monotonic() < deadline:

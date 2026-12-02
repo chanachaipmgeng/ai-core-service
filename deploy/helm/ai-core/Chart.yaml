@@ -1,0 +1,7 @@
+apiVersion: v2
+name: ai-core
+description: Shared AI core - management BFF, gateway, face, vision, registry, and Ops Console
+type: application
+version: 0.1.0
+appVersion: "0.12.0"
+kubeVersion: ">=1.25.0-0"

@@ -24,6 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
+# Optional track: applied only with RAG_VECTOR_BACKEND=pgvector (needs the vector extension).
+# Versions start at 1001 so they never collide with the core track.
+PGVECTOR_DIR = Path(__file__).with_name("migrations_pgvector")
 _FILE = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 # Arbitrary constant shared by every BFF replica: "aicore01" as an int64.
 ADVISORY_LOCK_ID = 0x61_69_63_6F_72_65_30_31
@@ -79,11 +82,17 @@ def _applied(conn) -> dict[int, dict]:
     return result
 
 
-def plan(conn, migrations: list[Migration] | None = None) -> list[Migration]:
-    """Pending migrations after verifying the ones already applied. Raises MigrationError."""
+def plan(
+    conn, migrations: list[Migration] | None = None, known: list[Migration] | None = None
+) -> list[Migration]:
+    """Pending migrations after verifying the ones already applied. Raises MigrationError.
+
+    ``known`` adds files that this code ships but is not applying now (an optional track that is
+    off), so a database where they ran is not mistaken for a newer schema.
+    """
     migrations = discover() if migrations is None else migrations
     applied = _applied(conn)
-    by_version = {m.version: m for m in migrations}
+    by_version = {m.version: m for m in [*(known or []), *migrations]}
     unknown = sorted(set(applied) - set(by_version))
     if unknown:
         raise MigrationError(
@@ -100,14 +109,23 @@ def plan(conn, migrations: list[Migration] | None = None) -> list[Migration]:
     return [m for m in migrations if m.version not in applied]
 
 
-def migrate(conn, migrations: list[Migration] | None = None) -> list[int]:
+def selected(rag_vector_backend: str | None) -> tuple[list[Migration], list[Migration]]:
+    """(files to apply, every file this code knows) for the configured features."""
+    core = discover()
+    vector = discover(PGVECTOR_DIR)
+    if (rag_vector_backend or "").strip().lower() == "pgvector":
+        return [*core, *vector], [*core, *vector]
+    return core, [*core, *vector]
+
+
+def migrate(conn, migrations: list[Migration] | None = None, known: list[Migration] | None = None) -> list[int]:
     """Apply pending migrations under an advisory lock. Returns the versions applied."""
     conn.commit()
     conn.execute("SELECT pg_advisory_lock(%s)", (ADVISORY_LOCK_ID,))
     conn.commit()
     done: list[int] = []
     try:
-        for migration in plan(conn, migrations):
+        for migration in plan(conn, migrations, known):
             conn.commit()
             try:
                 conn.execute(migration.sql)
@@ -129,9 +147,9 @@ def migrate(conn, migrations: list[Migration] | None = None) -> list[int]:
     return done
 
 
-def check(conn, migrations: list[Migration] | None = None) -> None:
+def check(conn, migrations: list[Migration] | None = None, known: list[Migration] | None = None) -> None:
     """Startup check when auto-migrate is off: raise when anything is pending."""
-    pending = plan(conn, migrations)
+    pending = plan(conn, migrations, known)
     conn.commit()
     if pending:
         names = ", ".join(f"{m.version:04d}_{m.name}" for m in pending)
@@ -150,20 +168,21 @@ def main(argv: list[str] | None = None) -> int:
     if command not in {"up", "status"}:
         print("usage: python -m app.ops.migrate [up|status]", file=sys.stderr)
         return 2
-    url = get_settings().ops_database_url.strip()
+    settings = get_settings()
+    apply, known = selected(settings.rag_vector_backend)
+    url = settings.ops_database_url.strip()
     if not url:
         print("OPS_DATABASE_URL is empty", file=sys.stderr)
         return 2
     conn = connect(url)
     try:
         if command == "up":
-            applied = migrate(conn)
+            applied = migrate(conn, apply, known)
             print("applied: " + (", ".join(f"{v:04d}" for v in applied) or "nothing (up to date)"))
             return 0
-        migrations = discover()
-        pending = {m.version for m in plan(conn, migrations)}
+        pending = {m.version for m in plan(conn, apply, known)}
         conn.commit()
-        for m in migrations:
+        for m in apply:
             state = "pending" if m.version in pending else "applied"
             print(f"{m.version:04d}_{m.name}: {state}")
         return 0

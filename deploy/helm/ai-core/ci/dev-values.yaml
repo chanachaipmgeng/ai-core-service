@@ -1,0 +1,13 @@
+# CI: single replica, memory backends, chart-created Secret.
+appEnv: development
+corsAllowOrigins: "*"
+secrets:
+  create:
+    CORE_API_KEYS: dev-key
+    UPSTREAM_API_KEY: dev-upstream
+mgmt:
+  opsStoreBackend: memory
+  jobQueueBackend: memory
+  controlsBackend: memory
+  replicas: 1
+  autoscaling: { enabled: false }

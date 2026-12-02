@@ -65,15 +65,33 @@ class RagStore(Protocol):
 
     def chunks_for(self, project_id: str) -> list[Chunk]: ...
 
+    def candidates(self, project_id: str, engine: str, vector: list[float], limit: int) -> tuple[list[Chunk], int]:
+        """Chunks to rerank for ``vector`` (same engine and size), and how many were skipped as not comparable."""
+        ...
+
     def close(self) -> None: ...
+
+
+def scan_candidates(store: RagStore, project_id: str, engine: str, vector: list[float]) -> tuple[list[Chunk], int]:
+    """Every comparable chunk of the project (memory, fs, and Postgres with JSON embeddings)."""
+    owned = store.chunks_for(project_id)
+    comparable = [chunk for chunk in owned if len(chunk.vector) == len(vector) and chunk.engine == engine]
+    return comparable, len(owned) - len(comparable)
 
 
 def _chunk_count(chunks: dict[str, list[Chunk]], project_id: str) -> int:
     return len(chunks.get(project_id, []))
 
 
+def _max_chunks() -> int:
+    try:
+        return max(1, int(_settings().rag_max_chunks_per_project))
+    except Exception:
+        return _MAX_CHUNKS_PER_PROJECT
+
+
 def _reject_if_full(existing: int, incoming: int) -> None:
-    if existing + incoming > _MAX_CHUNKS_PER_PROJECT:
+    if existing + incoming > _max_chunks():
         raise RagError(
             "This project's index is full. Delete documents before ingesting more.",
             413,
@@ -108,6 +126,9 @@ class MemoryRagStore:
                 chunk for chunk in self._chunks.get(project_id, []) if chunk.document_id != document_id
             ]
             return True
+
+    def candidates(self, project_id: str, engine: str, vector: list[float], limit: int) -> tuple[list[Chunk], int]:
+        return scan_candidates(self, project_id, engine, vector)
 
     def chunks_for(self, project_id: str) -> list[Chunk]:
         with self._lock:
@@ -166,6 +187,9 @@ class FsRagStore:
                 raise
             return True
 
+    def candidates(self, project_id: str, engine: str, vector: list[float], limit: int) -> tuple[list[Chunk], int]:
+        return scan_candidates(self, project_id, engine, vector)
+
     def chunks_for(self, project_id: str) -> list[Chunk]:
         with self._lock:
             return list(self._chunks.get(project_id, []))
@@ -207,13 +231,20 @@ class FsRagStore:
 
 
 class PostgresRagStore:
-    """Rows in the ops database. Embeddings are JSON. Query reads these rows."""
+    """Rows in the ops database. Embeddings are JSON, plus a ``vector`` column with pgvector (ADR-022).
 
-    def __init__(self, url: str) -> None:
+    With ``vector=True`` the nearest candidates come from Postgres (``<=>`` cosine distance inside
+    one project, engine and size); otherwise every comparable chunk is read and ranked in the BFF.
+    """
+
+    def __init__(self, url: str, *, vector: bool = False) -> None:
         from app.ops.pg import connect
         from app.ops.schema import ensure_schema
 
         self.backend = "postgres"
+        # Contract field ``retrieval``: scan (rank every comparable chunk) or pgvector.
+        self.retrieval = "pgvector" if vector else "scan"
+        self._vector = vector
         self._lock = threading.Lock()
         self._conn = connect(url)
         try:
@@ -266,6 +297,28 @@ class PostgresRagStore:
                 ),
             )
             for chunk in chunks:
+                values = [float(value) for value in chunk.vector]
+                if self._vector:
+                    conn.execute(
+                        """
+                        INSERT INTO rag_chunks (
+                            chunk_id, document_id, project_id, title, chunk_text, embedding, engine,
+                            embedding_vec, dims
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::vector, %s)
+                        """,
+                        (
+                            chunk.chunk_id,
+                            chunk.document_id,
+                            chunk.project_id,
+                            chunk.title,
+                            chunk.text,
+                            jsonb(values),
+                            chunk.engine,
+                            _vector_literal(values),
+                            len(values),
+                        ),
+                    )
+                    continue
                 conn.execute(
                     """
                     INSERT INTO rag_chunks (
@@ -278,7 +331,7 @@ class PostgresRagStore:
                         chunk.project_id,
                         chunk.title,
                         chunk.text,
-                        jsonb([float(value) for value in chunk.vector]),
+                        jsonb(values),
                         chunk.engine,
                     ),
                 )
@@ -313,6 +366,33 @@ class PostgresRagStore:
             return row is not None
 
         return self._run(write)
+
+    def candidates(self, project_id: str, engine: str, vector: list[float], limit: int) -> tuple[list[Chunk], int]:
+        if not self._vector:
+            return scan_candidates(self, project_id, engine, vector)
+        dims = len(vector)
+
+        def read(conn) -> tuple[list[Chunk], int]:
+            rows = conn.execute(
+                """
+                SELECT chunk_id, document_id, project_id, title, chunk_text, embedding, engine
+                FROM rag_chunks
+                WHERE project_id = %s AND engine = %s AND dims = %s
+                ORDER BY embedding_vec <=> %s::vector
+                LIMIT %s
+                """,
+                (project_id, engine, dims, _vector_literal(vector), limit),
+            ).fetchall()
+            skipped = conn.execute(
+                """
+                SELECT COUNT(*) AS n FROM rag_chunks
+                WHERE project_id = %s AND NOT (engine = %s AND dims IS NOT DISTINCT FROM %s)
+                """,
+                (project_id, engine, dims),
+            ).fetchone()
+            return [_chunk_from_row(row) for row in rows], int(skipped["n"])
+
+        return self._run(read)
 
     def chunks_for(self, project_id: str) -> list[Chunk]:
         def read(conn) -> list[Chunk]:
@@ -364,13 +444,18 @@ def build_rag_store(settings: Settings) -> RagStore:
     from app.ops.store import postgres_selected, require_database_url
 
     backend = (settings.ops_store_backend or "memory").strip().lower()
+    vector = (settings.rag_vector_backend or "json").strip().lower()
+    if vector not in {"json", "pgvector"}:
+        raise RuntimeError(f"Unknown RAG_VECTOR_BACKEND={vector!r}. Use json (default) or pgvector.")
+    if vector == "pgvector" and not postgres_selected(settings):
+        raise RuntimeError("RAG_VECTOR_BACKEND=pgvector needs OPS_STORE_BACKEND=postgres.")
     if backend in _MEMORY:
         return MemoryRagStore()
     if backend == "fs":
         root = Path(settings.ops_store_dir or "./data/ops")
         return FsRagStore(root / "rag.json")
     if postgres_selected(settings):
-        return PostgresRagStore(require_database_url(settings))
+        return PostgresRagStore(require_database_url(settings), vector=vector == "pgvector")
     raise RuntimeError(
         f"Unknown OPS_STORE_BACKEND={backend!r}. Use memory (default), fs, or postgres. "
         "The RAG index uses that store, not a second directory."
@@ -464,3 +549,7 @@ def _chunk_from_row(row: dict) -> Chunk:
         vector=_as_floats(row["embedding"]),
         engine=str(row["engine"] or ""),
     )
+
+
+def _vector_literal(values: list[float]) -> str:
+    return "[" + ",".join(repr(float(value)) for value in values) + "]"

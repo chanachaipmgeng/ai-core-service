@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from app.ops.store import MEDIA_CAP, OpsStoreSurface
-from app.services.rag_store import _MAX_CHUNKS_PER_PROJECT, Chunk, DocumentRecord, RagStore
+from app.services.rag_store import Chunk, DocumentRecord, RagStore, _max_chunks
 
 COPY_KINDS = ("media", "rag")
 MAX_COPY_IDS = 100
@@ -113,9 +113,10 @@ def copy_rag(index: RagStore, plan: CopyPlan) -> list[dict]:
         if chunk.document_id in by_doc:
             by_doc[chunk.document_id].append(chunk)
     incoming = sum(len(chunks) for chunks in by_doc.values())
-    if len(index.chunks_for(plan.to_project)) + incoming > _MAX_CHUNKS_PER_PROJECT:
+    cap = _max_chunks()  # RAG_MAX_CHUNKS_PER_PROJECT, the same cap ingest uses
+    if len(index.chunks_for(plan.to_project)) + incoming > cap:
         raise CopyError(
-            f"Project {plan.to_project}'s index would exceed {_MAX_CHUNKS_PER_PROJECT} chunks",
+            f"Project {plan.to_project}'s index would exceed {cap} chunks",
             413,
             "payload_too_large",
         )

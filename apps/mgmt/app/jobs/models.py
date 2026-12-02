@@ -50,6 +50,15 @@ def _redact(value: Any) -> Any:
     return value
 
 
+class PermanentJobError(RuntimeError):
+    """The job cannot succeed by running again (bad input, upstream 4xx). Not retried."""
+
+
+def retry_delay_seconds(attempt: int, base: float, cap: float) -> float:
+    """Exponential backoff after ``attempt`` failed runs: base, 2*base, 4*base, ... up to cap."""
+    return min(cap, base * (2 ** max(0, attempt - 1)))
+
+
 @dataclass
 class Execution:
     status: str
@@ -71,6 +80,15 @@ class Job:
     updated_at: str
     webhook_sent: bool = False
     worker_active: bool = False
+    # Runs started so far. A crash or upstream outage re-queues until max_attempts.
+    attempts: int = 0
+    max_attempts: int = 1
+    next_attempt_at: str | None = None
+    # Failed after max_attempts. Listed by GET /v1/mgmt/jobs/dead-letter; POST .../retry re-queues.
+    dead_letter: bool = False
+    # Idempotency-Key from the caller and a hash of what it submitted (never returned).
+    idempotency_key: str | None = None
+    request_hash: str | None = None
 
     def snapshot(self) -> Job:
         return Job(
@@ -86,6 +104,12 @@ class Job:
             updated_at=self.updated_at,
             webhook_sent=self.webhook_sent,
             worker_active=self.worker_active,
+            attempts=self.attempts,
+            max_attempts=self.max_attempts,
+            next_attempt_at=self.next_attempt_at,
+            dead_letter=self.dead_letter,
+            idempotency_key=self.idempotency_key,
+            request_hash=self.request_hash,
         )
 
     def to_public(self) -> dict[str, Any]:
@@ -100,6 +124,11 @@ class Job:
             "error": self.error,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
+            "attempts": self.attempts,
+            "max_attempts": self.max_attempts,
+            "next_attempt_at": self.next_attempt_at,
+            "dead_letter": self.dead_letter,
+            "idempotency_key": self.idempotency_key,
         }
 
     def to_json(self) -> str:
@@ -109,6 +138,7 @@ class Job:
             **self.to_public(),
             "webhook_sent": self.webhook_sent,
             "worker_active": self.worker_active,
+            "request_hash": self.request_hash,
         }
         # Redis keeps the raw payload so a worker can still read base64.
         data["payload"] = self.payload
@@ -132,4 +162,10 @@ class Job:
             updated_at=str(data.get("updated_at") or ""),
             webhook_sent=bool(data.get("webhook_sent", False)),
             worker_active=bool(data.get("worker_active", False)),
+            attempts=int(data.get("attempts") or 0),
+            max_attempts=int(data.get("max_attempts") or 1),
+            next_attempt_at=data.get("next_attempt_at"),
+            dead_letter=bool(data.get("dead_letter", False)),
+            idempotency_key=data.get("idempotency_key"),
+            request_hash=data.get("request_hash"),
         )

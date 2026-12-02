@@ -1,0 +1,20 @@
+{{- range $name, $p := dict "models" .Values.persistence.models "registry-data" .Values.persistence.registryData }}
+{{- if $p.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ai-core.fullname" $ }}-{{ $name }}
+  labels: {{- include "ai-core.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [{{ $p.accessMode }}]
+  {{- with $p.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size }}
+{{- end }}
+{{- end }}

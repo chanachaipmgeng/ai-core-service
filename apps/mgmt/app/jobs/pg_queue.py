@@ -12,6 +12,7 @@ import asyncio
 import threading
 
 from app.jobs.models import ACTIVE_STATUSES, TERMINAL_STATUSES, Job
+from app.jobs.queue import DuplicateIdempotencyKey, schedule_put
 from app.ops.pg import connect, isoformat_z, jsonb, parse_ts
 from app.ops.schema import ensure_schema
 
@@ -69,7 +70,12 @@ class PostgresJobQueue:
             _insert(conn, job)
             return True
 
-        accepted = self._run(write)
+        try:
+            accepted = self._run(write)
+        except Exception as exc:
+            if job.idempotency_key and type(exc).__name__ == "UniqueViolation":
+                raise DuplicateIdempotencyKey(job.idempotency_key) from exc
+            raise
         if accepted:
             await self._pending.put(job.job_id)
         return accepted
@@ -93,7 +99,11 @@ class PostgresJobQueue:
                     error = %s,
                     updated_at = %s,
                     webhook_sent = %s,
-                    worker_active = %s
+                    worker_active = %s,
+                    attempts = %s,
+                    max_attempts = %s,
+                    next_attempt_at = %s,
+                    dead_letter = %s
                 WHERE job_id = %s
                 """,
                 (
@@ -105,6 +115,10 @@ class PostgresJobQueue:
                     parse_ts(job.updated_at),
                     job.webhook_sent,
                     job.worker_active,
+                    job.attempts,
+                    job.max_attempts,
+                    parse_ts(job.next_attempt_at) if job.next_attempt_at else None,
+                    job.dead_letter,
                     job.job_id,
                 ),
             )
@@ -128,6 +142,35 @@ class PostgresJobQueue:
     async def count_active(self, project_id: str) -> int:
         return self._run(lambda conn: _count_active(conn, project_id))
 
+    async def requeue(self, job: Job, delay_seconds: float) -> None:
+        await self.save(job)
+        schedule_put(self._pending, job.job_id, delay_seconds)
+
+    async def find_idempotent(self, project_id: str, key: str) -> Job | None:
+        def read(conn):
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE project_id = %s AND idempotency_key = %s",
+                (project_id, key),
+            ).fetchone()
+            return _job(row).snapshot() if row else None
+
+        return self._run(read)
+
+    async def list_dead_letter(self, project_id: str | None, limit: int) -> list[Job]:
+        def read(conn):
+            if project_id is None:
+                rows = conn.execute(
+                    "SELECT * FROM jobs WHERE dead_letter ORDER BY updated_at DESC LIMIT %s", (limit,)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM jobs WHERE dead_letter AND project_id = %s ORDER BY updated_at DESC LIMIT %s",
+                    (project_id, limit),
+                ).fetchall()
+            return [_job(row) for row in rows]
+
+        return self._run(read)
+
 
 def _count_active(conn, project_id: str) -> int:
     statuses = list(ACTIVE_STATUSES)
@@ -147,9 +190,10 @@ def _insert(conn, job: Job) -> None:
         """
         INSERT INTO jobs (
             job_id, project_id, type, status, payload, webhook_url, result, error,
-            created_at, updated_at, webhook_sent, worker_active
+            created_at, updated_at, webhook_sent, worker_active,
+            attempts, max_attempts, next_attempt_at, dead_letter, idempotency_key, request_hash
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             job.job_id,
@@ -164,6 +208,12 @@ def _insert(conn, job: Job) -> None:
             parse_ts(job.updated_at),
             job.webhook_sent,
             job.worker_active,
+            job.attempts,
+            job.max_attempts,
+            parse_ts(job.next_attempt_at) if job.next_attempt_at else None,
+            job.dead_letter,
+            job.idempotency_key,
+            job.request_hash,
         ),
     )
 
@@ -182,4 +232,10 @@ def _job(row: dict) -> Job:
         updated_at=isoformat_z(row["updated_at"]) or "",
         webhook_sent=bool(row["webhook_sent"]),
         worker_active=bool(row["worker_active"]),
+        attempts=int(row.get("attempts") or 0),
+        max_attempts=int(row.get("max_attempts") or 1),
+        next_attempt_at=isoformat_z(row.get("next_attempt_at")),
+        dead_letter=bool(row.get("dead_letter")),
+        idempotency_key=row.get("idempotency_key"),
+        request_hash=row.get("request_hash"),
     )

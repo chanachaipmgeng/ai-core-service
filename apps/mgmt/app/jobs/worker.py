@@ -15,7 +15,16 @@ import logging
 
 from app.core.settings import get_settings
 from app.jobs.executor import build_executor
-from app.jobs.models import TERMINAL_STATUSES, Execution, Job, utcnow
+from datetime import datetime, timedelta, timezone
+
+from app.jobs.models import (
+    TERMINAL_STATUSES,
+    Execution,
+    Job,
+    PermanentJobError,
+    retry_delay_seconds,
+    utcnow,
+)
 from app.jobs.queue import JobQueue, build_queue
 from app.jobs.webhook import deliver_webhook
 
@@ -54,6 +63,8 @@ async def run_worker(queue: JobQueue, executor, stop: asyncio.Event) -> None:
             continue
         job.status = "running"
         job.worker_active = True
+        job.attempts += 1
+        job.next_attempt_at = None
         job.updated_at = utcnow()
         await queue.save(job)
         try:
@@ -61,13 +72,41 @@ async def run_worker(queue: JobQueue, executor, stop: asyncio.Event) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.exception("job failed job_id=%s project_id=%s", job.job_id, job.project_id)
+            permanent = isinstance(exc, PermanentJobError)
+            if not permanent and job.attempts < max(1, job.max_attempts):
+                await retry_later(queue, job, exc)
+                continue
+            logger.exception(
+                "job failed job_id=%s project_id=%s attempts=%s", job.job_id, job.project_id, job.attempts
+            )
+            # Exhausted retries on a transient error: dead letter. A permanent error is a plain failure.
+            job.dead_letter = not permanent
             outcome = Execution(
                 status="failed",
                 result={"executor": "error", "project_id": job.project_id, "engine": None},
                 error=str(exc),
             )
         await settle(queue, job, outcome)
+
+
+async def retry_later(queue: JobQueue, job: Job, exc: Exception) -> None:
+    settings = get_settings()
+    delay = retry_delay_seconds(job.attempts, settings.job_retry_base_seconds, settings.job_retry_max_seconds)
+    due = datetime.now(timezone.utc) + timedelta(seconds=delay)
+    job.status = "queued"
+    job.worker_active = False
+    job.error = f"attempt {job.attempts} of {job.max_attempts} failed: {exc}"
+    job.next_attempt_at = due.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    job.updated_at = utcnow()
+    logger.warning(
+        "job retry job_id=%s project_id=%s attempt=%s delay_s=%.1f error=%s",
+        job.job_id,
+        job.project_id,
+        job.attempts,
+        delay,
+        exc,
+    )
+    await queue.requeue(job, delay)
 
 
 async def _serve_redis() -> None:

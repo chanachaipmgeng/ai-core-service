@@ -85,11 +85,25 @@ class Settings(BaseSettings):
     job_max_attempts: int = 3
     job_retry_base_seconds: float = 2.0
     job_retry_max_seconds: float = 300.0
+    # JOB_QUEUE_BACKEND=redis: a running job holds a lease the worker renews every third of this.
+    # If the worker dies, another worker re-queues the job once the lease expires.
+    job_run_lease_seconds: float = 60.0
+    # `python -m app.jobs.worker` serves GET /metrics here (it has no other HTTP server).
+    job_worker_metrics_port: int = 9100
     # memory (default, pytest) | fs | postgres. Postgres is this store, not a second directory.
     # The RAG index uses this same backend (process, OPS_STORE_DIR/rag.json, or rag_* tables).
     ops_store_backend: str = "memory"
     ops_store_dir: str = "./data/ops"
     ops_database_url: str = ""
+    # Connections per BFF process, shared by the ops store, job queue, and RAG index. Keep
+    # replicas x (max + 1 for the Redis worker) under the database's max_connections.
+    ops_db_pool_min: int = 1
+    ops_db_pool_max: int = 10
+    # How long a call waits for a free connection before it fails.
+    ops_db_pool_timeout_seconds: float = 10.0
+    # uvicorn worker processes in this container (uvicorn reads WEB_CONCURRENCY itself). More than
+    # one needs every shared backend out of process: postgres ops store, redis queue and controls.
+    web_concurrency: int = 1
     # true: apply pending app/ops/migrations at startup. false: refuse to start while any are pending.
     ops_auto_migrate: bool = True
     # hash (default, pytest) or gateway (HTTP call to the existing embeddings route).

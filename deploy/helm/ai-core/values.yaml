@@ -17,6 +17,10 @@ corsAllowOrigins: "https://console.example.com"
 logFormat: json
 logLevel: INFO
 
+tracing:
+  # OTLP/HTTP collector, e.g. http://otel-collector.monitoring:4318. Empty: no tracing.
+  otlpEndpoint: ""
+
 secrets:
   # Name of a Secret you manage (Vault, External Secrets, sealed-secrets...). Keys:
   #   CORE_API_KEYS      client/service keys accepted by the BFF (comma-separated)
@@ -31,6 +35,10 @@ secrets:
 
 mgmt:
   replicas: 2
+  # uvicorn processes per pod (WEB_CONCURRENCY). One process tops out near 280 req/s on one vCPU;
+  # three reached 560 req/s within the SLOs (docs/ops/slo.md). Give each ~1 CPU in requests.
+  # More than one needs opsStoreBackend=postgres and redis queue/controls (startup refuses otherwise).
+  workers: 1
   image: ai-core-mgmt
   opsStoreBackend: postgres
   jobQueueBackend: redis

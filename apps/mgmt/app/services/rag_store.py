@@ -238,38 +238,25 @@ class PostgresRagStore:
     """
 
     def __init__(self, url: str, *, vector: bool = False) -> None:
-        from app.ops.pg import connect
+        from app.ops.pg import PgRunner
         from app.ops.schema import ensure_schema
 
         self.backend = "postgres"
         # Contract field ``retrieval``: scan (rank every comparable chunk) or pgvector.
         self.retrieval = "pgvector" if vector else "scan"
         self._vector = vector
-        self._lock = threading.Lock()
-        self._conn = connect(url)
+        self._db = PgRunner(url)
         try:
-            ensure_schema(self._conn)
+            self._db.run(ensure_schema)
         except Exception:
-            self._conn.close()
+            self._db.close()
             raise
 
     def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None
+        self._db.close()
 
     def _run(self, fn):
-        with self._lock:
-            if self._conn is None:
-                raise RuntimeError("Postgres RAG index is closed")
-            try:
-                result = fn(self._conn)
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._db.run(fn)
 
     def add(self, record: DocumentRecord, chunks: list[Chunk]) -> None:
         from app.ops.pg import jsonb, parse_ts

@@ -59,7 +59,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     PATH=/opt/venv/bin:$PATH \
     HOME=/home/app \
-    PYTHONPATH=/app/apps/face \
+    PYTHONPATH=/app/apps/face:/app/libs \
     HOST=0.0.0.0 \
     PORT=8089 \
     FACE_ENGINE=insightface \
@@ -89,6 +89,7 @@ COPY --from=builder --chown=${APP_UID}:${APP_GID} /opt/model-home/.insightface /
 
 WORKDIR /app
 COPY --chown=${APP_UID}:${APP_GID} apps/face /app/apps/face
+COPY --chown=${APP_UID}:${APP_GID} libs /app/libs
 COPY --chown=${APP_UID}:${APP_GID} contracts /app/contracts
 COPY --chown=${APP_UID}:${APP_GID} .env.example /app/.env.example
 

@@ -1,7 +1,6 @@
 """Security baseline shared by every core process.
 
-Each app keeps an identical copy (all packages are named ``app``);
-``scripts/test_all.sh`` fails when the copies drift.
+Lives in ``libs/ai_core_common`` and is imported by every process (one copy).
 
 - ``key_matches``: constant-time service key check.
 - ``cors_options``: CORS from ``CORS_ALLOW_ORIGINS``. ``*`` never sends credentials.

@@ -23,6 +23,12 @@ The defaults are the multi-replica settings:
 - `JOB_QUEUE_BACKEND=redis` + the `worker` Deployment: any replica accepts a job, the worker runs it
 - `CONTROLS_BACKEND=redis`: one rate window, quota and circuit breaker across replicas
 
+Each pod runs `mgmt.workers` uvicorn processes (`WEB_CONCURRENCY`, default 1, about 250 req/s
+each within the SLOs). More than one process needs the three settings above; the BFF refuses to
+start otherwise. Postgres connections: every process has its own pool of up to
+`OPS_DB_POOL_MAX` (default 10). Budget `pods x workers x OPS_DB_POOL_MAX` + the worker pods below
+the database's `max_connections`, or put PgBouncer (transaction mode) in front.
+
 With `memory` backends run one replica (`mgmt.autoscaling.enabled=false`, `mgmt.replicas=1`).
 
 ## Secret
@@ -62,7 +68,7 @@ password. `secrets.create` (chart-made Secret) is refused in production.
 - NetworkPolicy (`networkPolicy.enabled`, needs a CNI that enforces it):
   - upstreams: ingress only from `mgmt` and `worker` pods (and registry to vision for reloads)
   - `mgmt`: from `networkPolicy.bffFrom` (any source when empty) and the console
-  - `worker`: no ingress
+  - `worker`: ingress only from `metricsFrom` to its `metrics` port (9100); none when that is empty
   - `metricsFrom`: add your Prometheus namespace to scrape `/metrics`
 - The Ingress (optional) routes `/v1/` to the BFF and returns 404 for `/metrics`.
 

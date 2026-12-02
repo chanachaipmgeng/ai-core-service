@@ -9,13 +9,15 @@ from fastapi.responses import PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import datasets, health, history, models, train
-from app.core.observability import (
+from ai_core_common.observability import (
     METRICS_CONTENT_TYPE,
     RequestContextMiddleware,
     configure_logging,
     metrics_response,
 )
-from app.core.security import cors_options, enforce_production, production_problems
+from ai_core_common.errors import install_error_envelope
+from ai_core_common.tracing import fastapi_kwargs, setup_tracing
+from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.registry.datasets import reset_dataset_stager
 from app.services.registry.history import reset_history_store
@@ -58,13 +60,16 @@ app = FastAPI(
     version="0.7.0",
     description="Shared model-registry + rollback + train worker status + ops history + vision materialize",
     lifespan=lifespan,
+    **fastapi_kwargs(),
 )
+setup_tracing(app, "registry")
 
 app.add_middleware(
     CORSMiddleware,
     **cors_options(get_settings().cors_allow_origins),
 )
 # Added last, so it is outermost: request id and metrics cover CORS, guards, and errors.
+install_error_envelope(app)
 app.add_middleware(RequestContextMiddleware, service="registry")
 
 

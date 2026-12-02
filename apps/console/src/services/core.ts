@@ -48,7 +48,16 @@ export type CoreJob = {
   error?: string | null;
   created_at: string;
   updated_at: string;
+  /** Runs started so far; a crash or upstream outage re-queues until max_attempts. */
+  attempts?: number;
+  max_attempts?: number;
+  next_attempt_at?: string | null;
+  /** Failed after every retry. POST /v1/core/jobs/{id}/retry re-queues it. */
+  dead_letter?: boolean;
+  idempotency_key?: string | null;
 };
+
+export type DeadLetterList = { project_id: string | null; count: number; jobs: CoreJob[] };
 
 export type OcrPage = { page: number; text: string };
 
@@ -210,6 +219,34 @@ export function coreJobBody(type: string, payloadJson: string, webhook: string) 
   const hook = webhook.trim();
   if (hook) body.webhook_url = hook;
   return body;
+}
+
+/** A fresh Idempotency-Key: a retried submit with the same key returns the original job. */
+export function newIdempotencyKey(random: () => string = () => crypto.randomUUID()): string {
+  return `console-${random()}`;
+}
+
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
+
+/** Headers for POST /v1/core/jobs. An empty key sends none; an invalid one throws before the call. */
+export function idempotencyHeaders(key: string): Record<string, string> {
+  const trimmed = key.trim();
+  if (!trimmed) return {};
+  if (!IDEMPOTENCY_KEY.test(trimmed)) {
+    throw new Error("Idempotency-Key must be 1-128 characters of letters, digits, . _ : -");
+  }
+  return { "Idempotency-Key": trimmed };
+}
+
+/** "2 of 3" once a job has run; empty before the first run or on an older BFF. */
+export function attemptsLabel(job: Pick<CoreJob, "attempts" | "max_attempts">): string {
+  if (!job.attempts) return "";
+  return job.max_attempts ? `${job.attempts} of ${job.max_attempts}` : String(job.attempts);
+}
+
+/** Only a failed job can be retried (the BFF answers 409 otherwise). */
+export function canRetryJob(job: Pick<CoreJob, "status"> | null | undefined): boolean {
+  return job?.status === "failed";
 }
 
 export function isTerminalJob(status: string): boolean {

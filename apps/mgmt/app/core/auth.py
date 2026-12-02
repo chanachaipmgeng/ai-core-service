@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
-from app.core.security import key_matches
+from ai_core_common.security import key_matches
 from app.core.settings import Settings, get_settings
 
 

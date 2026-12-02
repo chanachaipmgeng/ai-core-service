@@ -9,13 +9,15 @@ from fastapi.responses import PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import detect, health
-from app.core.observability import (
+from ai_core_common.observability import (
     METRICS_CONTENT_TYPE,
     RequestContextMiddleware,
     configure_logging,
     metrics_response,
 )
-from app.core.security import cors_options, enforce_production, production_problems
+from ai_core_common.errors import install_error_envelope
+from ai_core_common.tracing import fastapi_kwargs, setup_tracing
+from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 from app.services.vision.queue import start_vision_gpu_workers, stop_vision_gpu_workers
 from app.services.vision.service import get_engine, reset_engine_cache
@@ -53,13 +55,16 @@ app = FastAPI(
     version="0.3.0",
     description="Shared Phase 2B vision-inference: YOLO detect / batch / models",
     lifespan=lifespan,
+    **fastapi_kwargs(),
 )
+setup_tracing(app, "vision")
 
 app.add_middleware(
     CORSMiddleware,
     **cors_options(get_settings().cors_allow_origins),
 )
 # Added last, so it is outermost: request id and metrics cover CORS, guards, and errors.
+install_error_envelope(app)
 app.add_middleware(RequestContextMiddleware, service="vision")
 
 

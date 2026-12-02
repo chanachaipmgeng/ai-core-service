@@ -13,13 +13,12 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-import threading
 import uuid
 from datetime import datetime, timezone
 
 from app.core.keys import KeyDirectory, ProjectPolicy, valid_project_id
 from app.ops.control_state import control_values, runtime_from_row
-from app.ops.pg import connect, isoformat_z, jsonb, parse_ts
+from app.ops.pg import PgRunner, isoformat_z, jsonb, parse_ts
 from app.ops.schema import ensure_schema
 from app.ops.store import (
     AUDIT_CAP,
@@ -36,31 +35,18 @@ _ZERO_USAGE = {"requests": 0, "tokens": 0, "latencyMsSum": 0, "errors": 0}
 class PostgresOpsStore:
     def __init__(self, url: str) -> None:
         self.backend = "postgres"
-        self._lock = threading.Lock()
-        self._conn = connect(url)
+        self._db = PgRunner(url)
         try:
-            ensure_schema(self._conn)
+            self._db.run(ensure_schema)
         except Exception:
-            self._conn.close()
+            self._db.close()
             raise
 
     def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None
+        self._db.close()
 
     def _run(self, fn):
-        with self._lock:
-            if self._conn is None:
-                raise RuntimeError("Postgres ops store is closed")
-            try:
-                result = fn(self._conn)
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._db.run(fn)
 
     def apply_policies(self, directory: KeyDirectory) -> None:
         for row in self.list_projects():

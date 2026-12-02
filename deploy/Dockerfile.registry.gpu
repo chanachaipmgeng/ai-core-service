@@ -64,7 +64,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     PATH=/opt/venv/bin:$PATH \
     HOME=/home/app \
-    PYTHONPATH=/app/apps/registry \
+    PYTHONPATH=/app/apps/registry:/app/libs \
     HOST=0.0.0.0 \
     PORT=8091 \
     REGISTRY_BACKEND=fs \
@@ -99,6 +99,7 @@ COPY --from=builder --chown=${APP_UID}:${APP_GID} /opt/models/yolov8n.pt /models
 
 WORKDIR /app
 COPY --chown=${APP_UID}:${APP_GID} apps/registry /app/apps/registry
+COPY --chown=${APP_UID}:${APP_GID} libs /app/libs
 COPY --chown=${APP_UID}:${APP_GID} contracts /app/contracts
 COPY --chown=${APP_UID}:${APP_GID} .env.example /app/.env.example
 

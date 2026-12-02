@@ -1,6 +1,6 @@
 # What is running
 
-Picture of `main` (OpenAPI 0.14.0). Work that is not here is [`docs/ops/remaining-work.md`](ops/remaining-work.md).
+Picture of `main` (OpenAPI 0.15.0). Work that is not here is [`docs/ops/remaining-work.md`](ops/remaining-work.md).
 
 ## Processes
 
@@ -23,6 +23,7 @@ Each process has `/health` and `/ready`. CI stays on mock and stub (`FACE_ENGINE
 - `/v1/core/{gateway,face,vision,registry}/*` reverse proxy
 - `POST /v1/core/jobs` returns `job_id`. Poll `GET /v1/core/jobs/{job_id}` or pass `webhook_url`. Queue is `JOB_QUEUE_BACKEND=memory` (worker inside the BFF) or `redis` (`python -m app.jobs.worker`). Train hands off when `JOB_TRAIN_EXECUTOR=registry`. OCR and RAG run when the payload has work. Video and stream jobs record status only
   - A run that raises (crash, upstream 5xx or unreachable) is re-queued with exponential backoff (`JOB_RETRY_BASE_SECONDS`, capped at `JOB_RETRY_MAX_SECONDS`) until `JOB_MAX_ATTEMPTS`, then ends `failed` with `dead_letter: true` and the webhook fires once. A failure the executor reports (bad payload, unknown source, registry 4xx) is final. `GET /v1/mgmt/jobs/dead-letter` (service key) lists dead letters; `POST /v1/core/jobs/{job_id}/retry` re-queues a failed job of the caller's project
+  - Redis queue: a running job holds a lease (`JOB_RUN_LEASE_SECONDS`, default 60) that its worker renews while it runs. If the worker dies, another worker re-queues the job when the lease expires; the lost run counts as an attempt, and a job whose attempts are used up this way ends in dead letter. Delivery is at least once: a job can run twice if its worker loses Redis for a whole lease
   - `Idempotency-Key` (per project): the same key and body returns the original job with 200 and `Idempotent-Replayed: true`; the same key with another body is 409
   - Several BFF replicas: use `JOB_QUEUE_BACKEND=redis` with the separate worker. With the Postgres ops store and the memory queue, a job is claimed only by the replica that accepted it, and a restarting replica re-queues every `running` row
 - `POST /v1/core/ocr` and `POST /v1/core/ocr/batch` — UTF-8, a digital PDF text layer (`pypdf`), scanned PDF pages (`pypdfium2` then RapidOCR), PNG/JPEG pixels (RapidOCR). `live_model` stays false
@@ -44,7 +45,7 @@ Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Tr
 
 `schema_migrations`, `projects`, `api_keys` (hash only), `usage_logs`, `audit_logs`, `jobs` (in-process queue only), `project_controls`, `gpu_reports`, `media_images` (no file bytes), `rag_documents`, `rag_chunks` (embedding JSON; cosine runs in the BFF), `stream_sources`, `guardrail_evals`.
 
-On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations (`stream_sources`) and guardrail evals (`guardrail_evals`) are ops-store rows, so every BFF replica and the Redis worker see them (ADR-021). In-flight count and the half-open probe reset on process start.
+Every Postgres-backed part of a BFF process (ops store, job queue, RAG index) shares one connection pool (`OPS_DB_POOL_MIN`/`OPS_DB_POOL_MAX`); a dead connection is replaced when borrowed. On startup, spent tokens are rebuilt from `SUM(usage_logs.tokens)`. `GET /v1/mgmt/gpu` stays unavailable until `POST /v1/mgmt/gpu/report`. Stream registrations (`stream_sources`) and guardrail evals (`guardrail_evals`) are ops-store rows, so every BFF replica and the Redis worker see them (ADR-021). In-flight count and the half-open probe reset on process start.
 
 `memory` and `fs` keep the rate window, spent tokens, and circuit breaker in the process. `fs` writes the RAG index to `OPS_STORE_DIR/rag.json`.
 

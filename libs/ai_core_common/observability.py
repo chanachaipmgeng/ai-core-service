@@ -1,7 +1,6 @@
 """Request id, structured logs, and Prometheus metrics shared by every core process.
 
-Each app keeps an identical copy (all packages are named ``app``);
-``scripts/test_all.sh`` fails when the copies drift. No extra dependency: the
+Lives in ``libs/ai_core_common`` and is imported by every process (one copy). No extra dependency: the
 metrics endpoint writes the Prometheus text format itself.
 
 - ``RequestContextMiddleware`` (pure ASGI, outermost): takes a safe ``X-Request-Id`` or makes
@@ -55,6 +54,31 @@ def accept_request_id(raw: str | None) -> str:
 # --- metrics ----------------------------------------------------------------------------
 
 
+class Sample:
+    """One extra series line, computed at scrape time (queue depth, GPU) or kept as a counter."""
+
+    __slots__ = ("name", "kind", "help", "labels", "value")
+
+    def __init__(self, name: str, kind: str, help: str, labels: dict[str, str], value: float) -> None:
+        self.name, self.kind, self.help, self.labels, self.value = name, kind, help, labels, value
+
+
+def render_samples(samples: list[Sample]) -> str:
+    """Prometheus text for samples, one HELP/TYPE header per metric name."""
+    lines: list[str] = []
+    seen: set[str] = set()
+    for sample in sorted(samples, key=lambda s: (s.name, sorted(s.labels.items()))):
+        if sample.name not in seen:
+            seen.add(sample.name)
+            lines.append(f"# HELP {sample.name} {sample.help}")
+            lines.append(f"# TYPE {sample.name} {sample.kind}")
+        labels = ",".join(f'{key}="{_label(str(value))}"' for key, value in sorted(sample.labels.items()))
+        value = sample.value
+        text = str(int(value)) if float(value).is_integer() else f"{value:.6f}"
+        lines.append(f"{sample.name}{{{labels}}} {text}" if labels else f"{sample.name} {text}")
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 class Metrics:
     def __init__(self, service: str) -> None:
         self.service = service
@@ -65,6 +89,23 @@ class Metrics:
         self._counts: dict[tuple[str, str], int] = {}
         self._inflight = 0
         self._started = time.time()
+        # name -> (help, {labels tuple: value}) for counters the app increments (jobs, retries...).
+        self._counters: dict[str, tuple[str, dict[tuple[tuple[str, str], ...], float]]] = {}
+
+    def inc(self, name: str, help: str, labels: dict[str, str] | None = None, amount: float = 1.0) -> None:
+        """Add to an app counter. Keep label values to a small fixed set (no ids, no paths)."""
+        key = tuple(sorted((labels or {}).items()))
+        with self._lock:
+            _help, series = self._counters.setdefault(name, (help, {}))
+            series[key] = series.get(key, 0.0) + amount
+
+    def counter_samples(self) -> list[Sample]:
+        with self._lock:
+            return [
+                Sample(name, "counter", help, dict(key), value)
+                for name, (help, series) in self._counters.items()
+                for key, value in series.items()
+            ]
 
     def begin(self) -> None:
         with self._lock:
@@ -139,8 +180,37 @@ def metrics_for(service: str) -> Metrics:
 METRICS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 
-def metrics_response(service: str) -> str:
-    return metrics_for(service).render()
+def metrics_response(service: str, extra: list[Sample] | None = None) -> str:
+    """HTTP series, the app's counters, and ``extra`` samples computed for this scrape."""
+    metrics = metrics_for(service)
+    samples = metrics.counter_samples() + list(extra or [])
+    for sample in samples:
+        sample.labels = {"service": service, **sample.labels}
+    return metrics.render() + render_samples(samples)
+
+
+def serve_metrics(service: str, port: int, host: str = "0.0.0.0") -> object:
+    """Serve GET /metrics from a background thread, for a process with no HTTP app (the job worker)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - http.server API
+            if self.path.split("?", 1)[0] != "/metrics":
+                self.send_error(404)
+                return
+            body = metrics_response(service).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", METRICS_CONTENT_TYPE)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer((host, port), Handler)
+    threading.Thread(target=server.serve_forever, name=f"{service}-metrics", daemon=True).start()
+    return server
 
 
 # --- middleware -------------------------------------------------------------------------
@@ -226,6 +296,11 @@ class JsonFormatter(logging.Formatter):
         request_id = current_request_id()
         if request_id:
             payload["request_id"] = request_id
+        from ai_core_common.tracing import current_trace_ids
+
+        ids = current_trace_ids()
+        if ids:
+            payload["trace_id"], payload["span_id"] = ids
         for field in _EXTRA_FIELDS:
             value = getattr(record, field, None)
             if value is not None:

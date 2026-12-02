@@ -13,9 +13,10 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 | `apps/registry` | FastAPI process (model-registry + train) on **:8091** |
 | `apps/console` | Vite/React Ops Console on **:8092** |
 | `apps/mgmt` | Management BFF on **:8093** (status, `/v1/core/*` proxy, async jobs, OCR, RAG, stream status, guardrails, inference adapters, per-project limits, projects/keys/usage/audit, dataset/gallery images, cross-project copy). No extra public port |
-| `contracts/openapi.yaml` | HTTP contract SoT (v0.14.0) |
+| `contracts/openapi.yaml` | HTTP contract SoT (v0.15.0); each app's `tests/test_contract.py` holds it to its part |
 | `clients/python`, `clients/typescript` | Consumer stubs |
 | `docs/adr/` | Architecture decisions |
+| `libs/ai_core_common` | Code every process shares (security baseline, observability). Never copy it into an app; `scripts/test_all.sh` fails if one does |
 | `deploy/` | Dockerfiles + compose; Helm chart in `deploy/helm/ai-core` (`docs/ops/kubernetes.md`) |
 
 ## Hard constraints
@@ -49,13 +50,13 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 - Triton in core remains stub-only (ADR-008). The BFF adapter may probe a configured URL and still reports `live: false` (ADR-014). Do not route vision or face detect through it
 - OCR, RAG, stream registration, and guardrails are BFF routes under `/v1/core/*` (ADR-014, ADR-015, ADR-016). They are not new processes. OCR reads text, a PDF text layer, scanned PDF pages (pypdfium2 + RapidOCR, CPU), and PNG/JPEG pixels. RAG is a per-project index on the ops-store backend, not GraphRAG. Stream does not ingest CCTV. GPU cutover settings are `TRITON_URL`, `VLLM_URL`, `TGI_URL`, and `LLM_MODEL_ID`. Triton `live` stays false. Chat stays 503 until the vLLM or TGI URL answers
 - Security baseline (`docs/ops/security-baseline.md`): `APP_ENV=production` refuses dev keys, short keys,
-  `CORS_ALLOW_ORIGINS=*`, and (BFF) a missing or shared `PROXY_API_KEY`. `app/core/security.py` is one
-  file copied into every app; `scripts/test_all.sh` fails if the copies differ. The BFF owns token cost
+  `CORS_ALLOW_ORIGINS=*`, and (BFF) a missing or shared `PROXY_API_KEY`. It lives once in
+  `libs/ai_core_common/security.py`, imported by every app (`PYTHONPATH` includes `libs`). The BFF owns token cost
   (`TOKEN_COST_RULES`; a caller can raise it, never lower it), caps bodies (`CORE_MAX_BODY_BYTES`), and
   refuses private webhook targets. Upstream ports publish on `UPSTREAM_BIND` (production: `127.0.0.1`,
   BFF on service names; production mgmt refuses `host.docker.internal` upstream URLs)
-- Observability (`docs/ops/observability.md`): `app/core/observability.py` is one file copied into every
-  app (same drift check). It is the outermost middleware: `X-Request-Id` in and out, one access log line
+- Observability (`docs/ops/observability.md`): `libs/ai_core_common/observability.py`, imported by every
+  app. It is the outermost middleware: `X-Request-Id` in and out, one access log line
   (`LOG_FORMAT=json` for collectors), and `GET /metrics` labelled by route template, never the raw path
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls. Never feed a key to the
   console build: operators paste one at runtime (sessionStorage), and `vite.config.ts` refuses
@@ -70,6 +71,7 @@ pip install -r requirements.txt
 bash scripts/test_all.sh            # set OPS_DATABASE_URL to also run the Postgres tests
 ruff check .                        # config in pyproject.toml
 python scripts/check_openapi.py     # contract structure
+# Contract tests (tests/test_contract.py in every app) need: pip install schemathesis==4.1.4
 
 cd apps/console && npm install && npm test && npm run build
 ```

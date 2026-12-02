@@ -23,9 +23,10 @@ COPY apps/mgmt/requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY apps/mgmt /app/apps/mgmt
+COPY libs /app/libs
 COPY .env.example /app/.env.example
 
-ENV PYTHONPATH=/app/apps/mgmt
+ENV PYTHONPATH=/app/apps/mgmt:/app/libs
 ENV HOST=0.0.0.0
 ENV PORT=8093
 

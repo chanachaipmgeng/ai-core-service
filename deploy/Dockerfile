@@ -18,10 +18,11 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY apps/gateway /app/apps/gateway
+COPY libs /app/libs
 COPY contracts /app/contracts
 COPY .env.example /app/.env.example
 
-ENV PYTHONPATH=/app/apps/gateway
+ENV PYTHONPATH=/app/apps/gateway:/app/libs
 ENV HOST=0.0.0.0
 ENV PORT=8088
 

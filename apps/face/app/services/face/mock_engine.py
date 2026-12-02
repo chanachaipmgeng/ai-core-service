@@ -155,9 +155,21 @@ def decode_base64_image(data: str) -> bytes:
 
 
 def cosine_distance(a: list[float], b: list[float]) -> float:
+    """1 - cosine similarity. Engine embeddings are unit length already; normalizing here keeps a
+    caller's raw vector from producing a distance outside [0, 2] (or inf / NaN, which JSON sends
+    as null)."""
     va = np.asarray(a, dtype=np.float64)
     vb = np.asarray(b, dtype=np.float64)
-    return float(1.0 - float(np.dot(va, vb)))
+    if not (np.all(np.isfinite(va)) and np.all(np.isfinite(vb))):
+        raise ValueError("embeddings must contain only finite numbers")
+    # Scale before the norm so values near the float limit do not overflow.
+    va = va / (np.max(np.abs(va)) or 1.0)
+    vb = vb / (np.max(np.abs(vb)) or 1.0)
+    na, nb = float(np.linalg.norm(va)), float(np.linalg.norm(vb))
+    if na == 0.0 or nb == 0.0:
+        raise ValueError("embeddings must not be all zeros")
+    cosine = float(np.dot(va / na, vb / nb))
+    return float(1.0 - min(1.0, max(-1.0, cosine)))
 
 
 def compare_embeddings(

@@ -41,7 +41,19 @@ and controls, local CPU embeddings on the gateway. 4 vCPU sandbox; treat the num
 | 140 req/s | all targets met (proxy p95 20 ms, job end to end p95 31 ms) |
 | 280 req/s | all targets met with the per-project in-flight cap lifted (p95 59 ms, health p95 2 ms) |
 | 280 req/s, default cap `BREAKER_MAX_INFLIGHT=8` | 1.1% fast 503 `circuit_open` for that one project: load shedding, as designed |
-| above ~280 req/s | one replica saturates: latency climbs, no errors. Scale out (HPA) |
+| above ~280 req/s | one process saturates: latency climbs, no errors |
+
+After the connection pool (2026-12-02), same setup:
+
+| Total load | Result |
+|---|---|
+| 280 req/s, 1 uvicorn process | all targets met, proxy p95 15 ms (was 59 ms on one shared connection) |
+| 390 req/s, 1 process | saturated: p95 > 25 s, health p95 1.3 s. The limit is now the one Python process (CPU), not Postgres |
+| 390 req/s, 3 processes (`WEB_CONCURRENCY=3`) | all targets met, proxy p95 10 ms |
+| 560 req/s, 3 processes | all targets met, proxy p95 22 ms, health p95 2 ms, job end to end p95 36 ms |
+
+Capacity planning: about 250 req/s per BFF process at these targets. Add processes per pod
+(`mgmt.workers`, ~1 CPU each) or pods (HPA).
 
 What the load test found and fixed before this baseline:
 
@@ -57,7 +69,7 @@ What the load test found and fixed before this baseline:
 
 ## Next capacity steps
 
-- A connection pool for the Postgres ops store. One shared connection serializes the three store
-  calls per request and is the ceiling of a replica now.
+- Done: one Postgres connection pool per process (`OPS_DB_POOL_MIN` / `OPS_DB_POOL_MAX`), shared by
+  the ops store, job queue and RAG index; dead connections are replaced on checkout.
 - Batch usage/audit writes (accept a small loss window on crash, or write through Redis first).
 - Run the load test against a staging cluster with the HPA on and record replicas vs throughput.

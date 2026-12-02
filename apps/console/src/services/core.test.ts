@@ -172,3 +172,25 @@ describe("inference adapter facts", () => {
     ]);
   });
 });
+
+describe("job retry, dead letter, and Idempotency-Key", () => {
+  it("makes a console key and sends it only when valid", async () => {
+    const { newIdempotencyKey, idempotencyHeaders } = await import("./core");
+    expect(newIdempotencyKey(() => "abc")).toBe("console-abc");
+    expect(idempotencyHeaders("  k-1:2.3 ")).toEqual({ "Idempotency-Key": "k-1:2.3" });
+    expect(idempotencyHeaders("")).toEqual({});
+    expect(() => idempotencyHeaders("has space")).toThrow(/Idempotency-Key/);
+    expect(() => idempotencyHeaders("x".repeat(129))).toThrow();
+  });
+
+  it("labels attempts and offers retry only for failed jobs", async () => {
+    const { attemptsLabel, canRetryJob } = await import("./core");
+    expect(attemptsLabel({ attempts: 2, max_attempts: 3 })).toBe("2 of 3");
+    expect(attemptsLabel({ attempts: 0, max_attempts: 3 })).toBe("");
+    expect(attemptsLabel({})).toBe("");
+    expect(canRetryJob({ status: "failed" })).toBe(true);
+    expect(canRetryJob({ status: "succeeded" })).toBe(false);
+    expect(canRetryJob({ status: "queued" })).toBe(false);
+    expect(canRetryJob(null)).toBe(false);
+  });
+});

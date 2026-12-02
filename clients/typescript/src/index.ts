@@ -35,6 +35,27 @@ export type TrainJob = {
   history?: Array<{ epoch: number; loss?: number | null; accuracy?: number | null }>;
 };
 
+/** A BFF job (POST /v1/core/jobs). */
+export type CoreJob = {
+  job_id: string;
+  project_id: string;
+  type: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  payload?: Record<string, unknown>;
+  webhook_url?: string | null;
+  result?: Record<string, unknown> | null;
+  error?: string | null;
+  created_at: string;
+  updated_at: string;
+  attempts?: number;
+  max_attempts?: number;
+  next_attempt_at?: string | null;
+  dead_letter?: boolean;
+  idempotency_key?: string | null;
+};
+
+const TERMINAL_JOB_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
+
 export class AiCoreClient {
   private readonly faceBaseUrl: string;
   private readonly visionBaseUrl: string;
@@ -434,6 +455,71 @@ export class AiCoreClient {
       body,
     });
     if (!res.ok) throw new Error(`uploadOpsMedia ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  /**
+   * Queue train / video / ocr / stream / rag work on the BFF. With `idempotencyKey`, resending the
+   * same body returns the original job (200) and a different body is 409, so a retry after a
+   * timeout does not queue the work twice.
+   */
+  async createCoreJob(
+    type: string,
+    payload: Record<string, unknown> = {},
+    opts: { webhookUrl?: string; idempotencyKey?: string } = {},
+  ): Promise<CoreJob> {
+    const body: Record<string, unknown> = { type, payload };
+    if (opts.webhookUrl) body.webhook_url = opts.webhookUrl;
+    const extra: Record<string, string> = opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {};
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/core/jobs`, {
+      method: "POST",
+      headers: this.headers(extra),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`createCoreJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async getCoreJob(jobId: string): Promise<CoreJob> {
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/core/jobs/${encodeURIComponent(jobId)}`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`getCoreJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  /** Poll until succeeded / failed / cancelled. Rejects with the last status after `timeoutMs`. */
+  async waitCoreJob(jobId: string, opts: { timeoutMs?: number; intervalMs?: number } = {}): Promise<CoreJob> {
+    const deadline = Date.now() + (opts.timeoutMs ?? 120_000);
+    for (;;) {
+      const job = await this.getCoreJob(jobId);
+      if (TERMINAL_JOB_STATUSES.has(job.status)) return job;
+      if (Date.now() >= deadline) throw new Error(`job ${jobId} still ${job.status}`);
+      await new Promise((resolve) => setTimeout(resolve, opts.intervalMs ?? 500));
+    }
+  }
+
+  /** Re-queue a failed job (dead-lettered or not) with a fresh attempt budget. */
+  async retryCoreJob(jobId: string): Promise<CoreJob> {
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/core/jobs/${encodeURIComponent(jobId)}/retry`, {
+      method: "POST",
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`retryCoreJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  /** Jobs that failed after every retry. Needs a service key (CORE_API_KEYS). */
+  async listDeadLetterJobs(
+    projectId?: string,
+    limit = 50,
+  ): Promise<{ project_id: string | null; count: number; jobs: CoreJob[] }> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (projectId) params.set("project_id", projectId);
+    const res = await fetch(`${this.mgmtBaseUrl}/v1/mgmt/jobs/dead-letter?${params}`, {
+      headers: { "X-API-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`listDeadLetterJobs ${res.status}: ${await res.text()}`);
     return res.json();
   }
 }

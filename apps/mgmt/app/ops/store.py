@@ -75,7 +75,8 @@ STORE_NOTE = (
     "tokens, and circuit breaker in the process (CONTROLS_BACKEND=memory; Redis is that same swap). "
     "RAG documents and chunk embeddings for a project_id use this same backend: process memory, "
     "OPS_STORE_DIR/rag.json, or rag_documents and rag_chunks. Embeddings are JSON and cosine "
-    "runs in the BFF. There is no vector extension. Stream registrations and guardrail evals "
+    "runs in the BFF, or Postgres returns the nearest chunks with RAG_VECTOR_BACKEND=pgvector. "
+    "Stream registrations and guardrail evals "
     "use this same backend too."
 )
 

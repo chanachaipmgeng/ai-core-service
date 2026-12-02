@@ -28,6 +28,8 @@ from app.services.rag_store import (
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+", re.IGNORECASE)
 _HASH_DIMS = 64
+# Nearest chunks fetched for the rerank when the index can search (pgvector).
+_CANDIDATES = 50
 _MAX_CHUNKS_PER_DOC = 200
 _SYNC_TEXT_CHARS = 50_000
 _JOB_TEXT_CHARS = 200_000
@@ -205,8 +207,11 @@ async def query_index(
     limit = min(20, max(1, top_k))
     embedded = await embed_texts([text], settings, project_id=project_id, task_type="RETRIEVAL_QUERY")
     vector = list(embedded["vectors"][0])
-    owned = get_rag_index().chunks_for(project_id)
-    comparable = [chunk for chunk in owned if len(chunk.vector) == len(vector) and chunk.engine == embedded["engine"]]
+    # pgvector returns the nearest chunks from Postgres; other backends return every comparable chunk.
+    # Either way the cosine + lexical rerank below decides the order.
+    comparable, skipped = get_rag_index().candidates(
+        project_id, embedded["engine"], vector, max(_CANDIDATES, limit * 10)
+    )
     ranked = []
     for chunk in comparable:
         semantic = cosine(vector, chunk.vector)
@@ -227,12 +232,13 @@ async def query_index(
         if score > 0
     ]
     warning = None
-    if owned and len(comparable) != len(owned):
+    if skipped:
         warning = "Some chunks were skipped because their embedding engine does not match this query."
     body: dict[str, Any] = {
         "project_id": project_id,
         "index": get_rag_index().backend,
         "embed": _public_embed(embedded),
+        "retrieval": getattr(get_rag_index(), "retrieval", "scan"),
         "reranker": "cosine_lexical",
         "reranker_model": None,
         "matches": matches,

@@ -38,7 +38,9 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16-alpine
+        # Postgres 16 with the vector extension available (not installed): the pgvector RAG tests
+        # create it in a database of their own; everything else runs as on plain Postgres.
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: ai_core
           POSTGRES_PASSWORD: ai_core
@@ -58,6 +60,8 @@ jobs:
       OPS_DATABASE_URL: postgresql://ai_core:ai_core@127.0.0.1:5432/ai_core
       # The Redis job-queue test (test_job_reliability.py) runs against this.
       REDIS_TEST_URL: redis://127.0.0.1:6379/15
+      # test_rag_pgvector.py creates and drops its own databases here.
+      PGVECTOR_TEST_URL: postgresql://ai_core:ai_core@127.0.0.1:5432/ai_core
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

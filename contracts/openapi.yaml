@@ -22,7 +22,8 @@ info:
     On postgres, spent tokens are rebuilt from usage_logs at startup.
     memory and fs keep the rate window, spent tokens, and circuit breaker in the process.
     The RAG index uses that same backend (process memory, OPS_STORE_DIR/rag.json, or rag_documents
-    and rag_chunks). Embeddings are JSON and cosine runs in the BFF. No vector extension and no GraphRAG.
+    and rag_chunks). Embeddings are JSON and cosine runs in the BFF; with RAG_VECTOR_BACKEND=pgvector
+    Postgres returns the nearest candidates (retrieval=pgvector) and the BFF reranks them. No GraphRAG.
     Stream registrations and guardrail evals use that same backend.
     GPU/VRAM stays unavailable until POST /v1/mgmt/gpu/report. Postgres keeps the last report.
     OCR reads UTF-8 text, a digital PDF text layer (pypdf), scanned PDF pages
@@ -1311,7 +1312,7 @@ paths:
         or postgres (rag_documents and rag_chunks, embeddings as JSON). Query reads
         that index. Default embedder is a token hash (engine=hash, live_model=false).
         RAG_EMBED_BACKEND=gateway calls the gateway POST /v1/embeddings and does not
-        fall back to the hash. This is not GraphRAG, not Neo4j, and not a vector extension.
+        fall back to the hash. This is not GraphRAG and not Neo4j. The optional pgvector retrieval only changes which chunks reach the rerank.
       operationId: createCoreRagDocument
       servers:
         - url: http://localhost:8093
@@ -2578,6 +2579,13 @@ components:
           enum: [memory, fs, postgres]
         embed:
           $ref: "#/components/schemas/RagEmbed"
+        retrieval:
+          type: string
+          enum: [scan, pgvector]
+          description: >-
+            scan ranks every comparable chunk of the project in the BFF. pgvector
+            (RAG_VECTOR_BACKEND=pgvector, Postgres only) takes the nearest candidates from
+            Postgres by cosine distance and reranks those.
         reranker:
           type: string
           enum: [cosine_lexical]

@@ -76,6 +76,8 @@ app.kubernetes.io/component: {{ .component }}
   value: /tmp/ops
 - name: OPS_AUTO_MIGRATE
   value: {{ eq .Values.mgmt.migrations "startup" | quote }}
+- name: RAG_VECTOR_BACKEND
+  value: {{ .Values.mgmt.ragVectorBackend | quote }}
 - name: JOB_QUEUE_BACKEND
   value: {{ .Values.mgmt.jobQueueBackend | quote }}
 - name: CONTROLS_BACKEND

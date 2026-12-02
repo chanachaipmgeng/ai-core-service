@@ -77,6 +77,12 @@ persistence: { models: { enabled: true } }   # ReadWriteMany: registry writes, v
 
 `gpu: N` adds `nvidia.com/gpu: N` to the limits. Add `nodeSelector` / `tolerations` for GPU nodes.
 
+## RAG on pgvector
+
+`mgmt.ragVectorBackend=pgvector` needs the `vector` extension available on the database (most
+managed Postgres offer it; the migration runs `CREATE EXTENSION IF NOT EXISTS vector`, which needs
+the privilege to do so). See ADR-020.
+
 ## Migrations
 
 - `mgmt.migrations=startup` (default): each replica applies pending files at startup under a

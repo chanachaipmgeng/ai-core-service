@@ -179,3 +179,33 @@ def test_postgres_returns_the_nearest_candidates_when_limited(monkeypatch, pgvec
             got, skipped = store.candidates("service", everything[0].engine, vector, 2)
             assert skipped == 0
             assert [c.chunk_id for c in got] == [c.chunk_id for c in expected], text
+
+
+def test_documents_copied_to_another_project_are_searchable(monkeypatch, pgvector_url):
+    with client(monkeypatch, pgvector_url) as vec:
+        saved = vec.post("/v1/core/rag/documents", headers=SERVICE, json={"title": "Pump", "text": "prime the pump"})
+        vec.post(
+            "/v1/mgmt/projects",
+            headers=SERVICE,
+            json={"projectId": "other", "name": "Other", "rateLimitPerMin": 100, "tokenQuota": 100000},
+        )
+        copied = vec.post(
+            "/v1/mgmt/copy",
+            headers=SERVICE,
+            json={
+                "kind": "rag",
+                "fromProjectId": "service",
+                "toProjectId": "other",
+                "ids": [saved.json()["document_id"]],
+            },
+        )
+        assert copied.status_code == 201, copied.text
+        key = vec.post(
+            "/v1/mgmt/projects/other/keys", headers=SERVICE, json={"name": "r", "scopes": ["rag"]}
+        ).json()["key"]
+        found = vec.post(
+            "/v1/core/rag/query", headers={"X-API-Key": key}, json={"query": "pump", "top_k": 3}
+        ).json()
+        assert found["retrieval"] == "pgvector"
+        assert [m["title"] for m in found["matches"]] == ["Pump"]
+    assert _vector_column(pgvector_url) == (2, 2)

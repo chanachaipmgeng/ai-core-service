@@ -26,13 +26,13 @@ from app.core.guard import (
 )
 from app.core.http_client import close_http_client
 from app.core.keys import KeyDirectory
-from app.core.observability import (
+from ai_core_common.observability import (
     METRICS_CONTENT_TYPE,
     RequestContextMiddleware,
     configure_logging,
     metrics_response,
 )
-from app.core.security import cors_options, enforce_production, is_production, production_problems
+from ai_core_common.security import cors_options, enforce_production, is_production, production_problems
 from app.core.settings import Settings, get_settings
 from app.jobs.executor import build_executor
 from app.jobs.queue import build_queue

@@ -10,13 +10,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import embeddings, health, llm, stt, tts
 from app.core.http_client import close_http_client
-from app.core.observability import (
+from ai_core_common.observability import (
     METRICS_CONTENT_TYPE,
     RequestContextMiddleware,
     configure_logging,
     metrics_response,
 )
-from app.core.security import cors_options, enforce_production, production_problems
+from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
 
 

@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.observability import JsonFormatter, accept_request_id
+from ai_core_common.observability import JsonFormatter, accept_request_id
 from app.core.settings import get_settings
 from app.main import app
 

@@ -35,10 +35,11 @@ RUN pip install -r requirements.txt \
        fi
 
 COPY apps/face /app/apps/face
+COPY libs /app/libs
 COPY contracts /app/contracts
 COPY .env.example /app/.env.example
 
-ENV PYTHONPATH=/app/apps/face
+ENV PYTHONPATH=/app/apps/face:/app/libs
 ENV HOST=0.0.0.0
 ENV PORT=8089
 ENV FACE_ENGINE=${BUILD_ENGINE}

@@ -21,10 +21,11 @@ RUN pip install -r requirements.txt \
     && pip install -r /tmp/registry-requirements.txt
 
 COPY apps/registry /app/apps/registry
+COPY libs /app/libs
 COPY contracts /app/contracts
 COPY .env.example /app/.env.example
 
-ENV PYTHONPATH=/app/apps/registry
+ENV PYTHONPATH=/app/apps/registry:/app/libs
 ENV HOST=0.0.0.0
 ENV PORT=8091
 ENV REGISTRY_BACKEND=mock

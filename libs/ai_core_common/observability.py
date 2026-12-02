@@ -1,7 +1,6 @@
 """Request id, structured logs, and Prometheus metrics shared by every core process.
 
-Each app keeps an identical copy (all packages are named ``app``);
-``scripts/test_all.sh`` fails when the copies drift. No extra dependency: the
+Lives in ``libs/ai_core_common`` and is imported by every process (one copy). No extra dependency: the
 metrics endpoint writes the Prometheus text format itself.
 
 - ``RequestContextMiddleware`` (pure ASGI, outermost): takes a safe ``X-Request-Id`` or makes

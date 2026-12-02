@@ -18,8 +18,7 @@ setting, never its value) when:
 
 `APP_ENV=development` (default) keeps today's behavior, so pytest and local compose are unchanged.
 
-The check lives in `app/core/security.py`. Each process keeps an identical copy (every package
-is named `app`). `scripts/test_all.sh` fails when the copies differ.
+The check lives in `libs/ai_core_common/security.py`, one module every process imports.
 
 ## Keys: clients cannot reach the upstream ports
 

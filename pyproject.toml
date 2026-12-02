@@ -24,13 +24,13 @@ registry = ["boto3>=1.35.0", "ultralytics>=8.3.0"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 # Run gateway / face / vision / registry suites separately (packages are all named `app`):
-#   PYTHONPATH=apps/gateway pytest apps/gateway/tests
-#   PYTHONPATH=apps/face pytest apps/face/tests
-#   PYTHONPATH=apps/vision pytest apps/vision/tests
-#   PYTHONPATH=apps/registry pytest apps/registry/tests
+#   PYTHONPATH=apps/gateway:libs pytest apps/gateway/tests
+#   PYTHONPATH=apps/face:libs pytest apps/face/tests
+#   PYTHONPATH=apps/vision:libs pytest apps/vision/tests
+#   PYTHONPATH=apps/registry:libs pytest apps/registry/tests
 # Or: bash scripts/test_all.sh
 testpaths = ["apps/gateway/tests"]
-pythonpath = ["apps/gateway"]
+pythonpath = ["apps/gateway", "libs"]
 
 [tool.ruff]
 # CI runs `ruff check .` with this config (.github/workflows/ci.yml).

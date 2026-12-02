@@ -94,10 +94,10 @@ jobs:
           cache: pip
           cache-dependency-path: apps/mgmt/requirements.txt
       - run: pip install -r apps/mgmt/requirements.txt
-      - run: python -m pytest apps/mgmt/tests -q -o pythonpath=apps/mgmt
+      - run: python -m pytest apps/mgmt/tests -q -o pythonpath="apps/mgmt libs"
         env:
           CORE_API_KEYS: test-mgmt-key
-          PYTHONPATH: apps/mgmt
+          PYTHONPATH: apps/mgmt:libs
 
   console:
     runs-on: ubuntu-latest

@@ -11,7 +11,7 @@ from typing import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.security import cors_options, key_matches, production_problems
+from ai_core_common.security import cors_options, key_matches, production_problems
 from app.core.settings import get_settings
 from app.jobs.models import Job, utcnow
 from app.jobs.webhook import (

@@ -1,8 +1,8 @@
 # Observability / การติดตามระบบ
 
 Every process (gateway, face, vision, registry, mgmt) has the same three signals. The code is
-`app/core/observability.py`, one file copied into each app. `scripts/test_all.sh` fails when the
-copies differ.
+`libs/ai_core_common/observability.py`, one module every app imports (`PYTHONPATH` and each image
+include `libs/`).
 
 ## Request id
 

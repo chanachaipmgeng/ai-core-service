@@ -1,5 +1,5 @@
 # Gateway (:8088). Runs as a non-root user.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ARG APP_UID=10001
 ARG APP_GID=10001

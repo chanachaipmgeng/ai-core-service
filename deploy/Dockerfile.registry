@@ -1,6 +1,6 @@
 # Registry (:8091), REGISTRY_BACKEND=mock by default. Runs as a non-root user.
 # For S3 + CUDA train, use deploy/Dockerfile.registry.gpu.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ARG APP_UID=10001
 ARG APP_GID=10001

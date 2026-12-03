@@ -41,6 +41,29 @@ export type TrainJob = {
   error?: string | null;
 };
 
+/** Offline candidate-vs-production comparison (ADR-024). */
+export type ModelComparison = {
+  compareId: string;
+  modelKey: string;
+  candidateVersion: string;
+  baselineVersion: string;
+  metric: "mAP50-95" | "mAP50";
+  tolerance: number;
+  datasetUri?: string | null;
+  imgsz?: number;
+  status: "queued" | "running" | "completed" | "failed";
+  candidateScore?: number | null;
+  baselineScore?: number | null;
+  delta?: number | null;
+  passed?: boolean | null;
+  engine: string;
+  /** True when scores come from stored metrics or a hash, not a val run. */
+  synthetic?: boolean;
+  error?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+};
+
 /** A BFF job (POST /v1/core/jobs). */
 export type CoreJob = {
   job_id: string;
@@ -364,6 +387,35 @@ export class AiCoreClient {
       { method: "POST", headers: { "X-API-Key": this.apiKey } },
     );
     if (!res.ok) throw new Error(`resumeTrainJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  /** Queue an offline comparison of a candidate against production; poll getModelComparison. */
+  async compareModel(
+    modelKey: string,
+    body: {
+      candidate: string;
+      baseline?: string;
+      datasetUri?: string;
+      metric?: "mAP50-95" | "mAP50";
+      tolerance?: number;
+      imgsz?: number;
+    },
+  ): Promise<ModelComparison> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/models/${encodeURIComponent(modelKey)}/compare`,
+      { method: "POST", headers: this.headers(), body: JSON.stringify(body) },
+    );
+    if (!res.ok) throw new Error(`compareModel ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async getModelComparison(modelKey: string, compareId: string): Promise<ModelComparison> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/models/${encodeURIComponent(modelKey)}/compare/${encodeURIComponent(compareId)}`,
+      { headers: { "X-API-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`getModelComparison ${res.status}: ${await res.text()}`);
     return res.json();
   }
 

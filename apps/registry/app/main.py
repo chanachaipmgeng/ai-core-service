@@ -19,6 +19,7 @@ from ai_core_common.errors import install_error_envelope
 from ai_core_common.tracing import fastapi_kwargs, setup_tracing
 from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
+from app.services.registry.compare import promote_gate, reset_compare_store
 from app.services.registry.datasets import reset_dataset_stager
 from app.services.registry.history import reset_history_store
 from app.services.registry.store import get_store, reset_store_cache
@@ -41,7 +42,9 @@ def check_production(settings) -> None:
 async def lifespan(_app: FastAPI):
     configure_logging("registry", get_settings().log_format, get_settings().log_level)
     check_production(get_settings())
+    promote_gate(get_settings())  # refuse an unknown REGISTRY_PROMOTE_GATE at startup
     reset_store_cache()
+    reset_compare_store()
     reset_train_store()
     reset_dataset_stager()
     reset_history_store()
@@ -54,6 +57,7 @@ async def lifespan(_app: FastAPI):
     reset_dataset_stager()
     reset_history_store()
     reset_worker_reports()
+    reset_compare_store()
     reset_store_cache()
 
 

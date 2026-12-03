@@ -159,6 +159,48 @@ class TrainJob(BaseModel):
     updatedAt: str | None = None
 
 
+CompareMetric = Literal["mAP50-95", "mAP50"]
+CompareStatus = Literal["queued", "running", "completed", "failed"]
+
+
+class ModelCompareRequest(BaseModel):
+    candidate: str
+    # Default: the current production version.
+    baseline: str | None = None
+    # YOLO data yaml (file, directory, or s3://). Required by the ultralytics evaluator.
+    datasetUri: str | None = None
+    metric: CompareMetric = "mAP50-95"
+    # The candidate passes when candidateScore >= baselineScore - tolerance.
+    tolerance: float = Field(default=0.0, ge=0.0, le=1.0)
+    imgsz: int = Field(default=640, ge=32, le=4096)
+
+
+class ModelComparison(BaseModel):
+    compareId: str
+    modelKey: str
+    candidateVersion: str
+    baselineVersion: str
+    metric: CompareMetric
+    tolerance: float
+    datasetUri: str | None = None
+    imgsz: int = 640
+    status: CompareStatus
+    candidateScore: float | None = None
+    baselineScore: float | None = None
+    delta: float | None = None
+    passed: bool | None = None
+    # stub | ultralytics. synthetic=true: scores come from stored metrics or a hash, not a val run.
+    engine: str
+    synthetic: bool = False
+    error: str | None = None
+    createdAt: str | None = None
+    updatedAt: str | None = None
+
+
+class ModelComparisonList(BaseModel):
+    items: list[ModelComparison] = Field(default_factory=list)
+
+
 class TrainJobListResponse(BaseModel):
     items: list[TrainJob] = Field(default_factory=list)
 

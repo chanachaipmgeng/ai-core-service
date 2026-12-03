@@ -599,6 +599,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "400":
           $ref: "#/components/responses/Error"
+        "409":
+          description: Refused by REGISTRY_PROMOTE_GATE=compare (error code promote_gated). Run POST /v1/models/{modelKey}/compare first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
   /v1/models/{modelKey}:
     get:
       tags: [models]
@@ -652,6 +658,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/Error"
+        "409":
+          description: Refused by REGISTRY_PROMOTE_GATE=compare (error code promote_gated). Run POST /v1/models/{modelKey}/compare first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
   /v1/models/{modelKey}/versions/{version}/artifact:
     get:
       tags: [models]
@@ -716,6 +728,103 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "400":
           $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Refused by REGISTRY_PROMOTE_GATE=compare (error code promote_gated). Run POST /v1/models/{modelKey}/compare first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MgmtError"
+  /v1/models/{modelKey}/compare:
+    post:
+      tags: [models]
+      summary: Score a candidate version against production on the same validation data
+      description: |
+        Offline A/B (ADR-024). Runs in the background; poll
+        GET /v1/models/{modelKey}/compare/{compareId}. TRAIN_BACKEND=ultralytics
+        runs YOLO val on datasetUri for both weights. The stub backend reads
+        metrics stored on each version (synthetic=true). With
+        REGISTRY_PROMOTE_GATE=compare the latest completed comparison of a
+        version against the current production decides whether it may be activated.
+      operationId: compareModelVersions
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelCompareRequest"
+      responses:
+        "202":
+          description: Comparison queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelComparison"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    get:
+      tags: [models]
+      summary: List comparisons for a model key, newest first
+      operationId: listModelComparisons
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Comparisons
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelComparisonList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/models/{modelKey}/compare/{compareId}:
+    get:
+      tags: [models]
+      summary: Get one comparison
+      operationId: getModelComparison
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: modelKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: compareId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelComparison"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/Error"
   /v1/models/{modelKey}/rollback:
@@ -3594,6 +3703,86 @@ components:
         version:
           type: string
           description: Explicit version to restore. Default is previousProductionVersion.
+    ModelCompareRequest:
+      type: object
+      required: [candidate]
+      properties:
+        candidate:
+          type: string
+        baseline:
+          type: [string, "null"]
+          description: Default is the current production version.
+        datasetUri:
+          type: [string, "null"]
+          description: YOLO data yaml (file, directory, or s3://). Required by the ultralytics evaluator.
+        metric:
+          type: string
+          enum: [mAP50-95, mAP50]
+          default: mAP50-95
+        tolerance:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0
+          description: The candidate passes when candidateScore >= baselineScore - tolerance.
+        imgsz:
+          type: integer
+          minimum: 32
+          maximum: 4096
+          default: 640
+    ModelComparison:
+      type: object
+      required: [compareId, modelKey, candidateVersion, baselineVersion, metric, tolerance, status, engine]
+      properties:
+        compareId:
+          type: string
+        modelKey:
+          type: string
+        candidateVersion:
+          type: string
+        baselineVersion:
+          type: string
+        metric:
+          type: string
+          enum: [mAP50-95, mAP50]
+        tolerance:
+          type: number
+        datasetUri:
+          type: [string, "null"]
+        imgsz:
+          type: integer
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+        candidateScore:
+          type: [number, "null"]
+        baselineScore:
+          type: [number, "null"]
+        delta:
+          type: [number, "null"]
+          description: candidateScore - baselineScore
+        passed:
+          type: [boolean, "null"]
+        engine:
+          type: string
+          description: stub | ultralytics
+        synthetic:
+          type: boolean
+          description: True when scores come from stored metrics or a hash, not a val run.
+        error:
+          type: [string, "null"]
+        createdAt:
+          type: [string, "null"]
+        updatedAt:
+          type: [string, "null"]
+    ModelComparisonList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelComparison"
     DatasetStageResponse:
       type: object
       required: [datasetId, datasetUri, bytes]

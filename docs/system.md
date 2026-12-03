@@ -9,7 +9,7 @@ Picture of `main` (OpenAPI 0.16.0). Work that is not here is [`docs/ops/remainin
 | Gateway `apps/gateway` | 8088 | LLM generate/stream, STT, TTS, text embeddings |
 | Face `apps/face` | 8089 | detect, embed, quality, liveness, compare |
 | Vision `apps/vision` | 8090 | YOLO detect, batch, models. Not face |
-| Registry `apps/registry` | 8091 | models, activate/deploy/rollback, dataset stage and annotate round trip (ADR-019), train with retry, restart recovery, and resume from last.pt (ADR-023), playground history |
+| Registry `apps/registry` | 8091 | models, activate/deploy/rollback, dataset stage and annotate round trip (ADR-019), train with retry, restart recovery, and resume from last.pt (ADR-023), offline compare with an optional promote gate (ADR-024), playground history |
 | Ops Console `apps/console` | 8092 | ops/dev UI. Browser calls go through the BFF |
 | Mgmt BFF `apps/mgmt` | 8093 | the only door |
 

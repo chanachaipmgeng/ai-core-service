@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # dataset, bad yaml, ultralytics not installed) are not retried. A retry continues from the
     # job's last.pt when Ultralytics wrote one. TRAIN_AUTO_RESUME re-queues jobs that were
     # queued or running when the process stopped; false marks them failed instead.
+    # off (default) | compare. compare: activating a version other than the current production
+    # one (activate, deploy with activate, register with activate, train auto-activate) needs a
+    # passing POST /v1/models/{key}/compare of that version against the current production.
+    # Rollback is not gated (ADR-024).
+    registry_promote_gate: str = "off"
     train_max_attempts: int = 3
     train_retry_backoff_seconds: float = 30.0
     train_auto_resume: bool = True

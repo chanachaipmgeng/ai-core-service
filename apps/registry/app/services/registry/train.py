@@ -347,21 +347,29 @@ class TrainJobStore:
         data = Path(str(path)).read_bytes()
         version = f"train-{job['jobId'][:8]}"
         from app.core.settings import get_settings
+        from app.services.registry.compare import promote_block
         from app.services.registry.materialize import materialize_after_activate
 
+        activate = bool(self._auto_activate)
+        if activate:
+            blocked = promote_block(str(job["modelKey"]), version)
+            if blocked:
+                # Registered as staging; compare it, then promote by hand.
+                activate = False
+                metrics["autoActivateSkipped"] = f"promote_gated: {blocked}"
         entry = get_store().register(
             model_key=str(job["modelKey"]),
             version=version,
             artifact=data,
-            metrics={k: v for k, v in metrics.items() if k != "weightsPath"},
-            activate=bool(self._auto_activate),
+            metrics={k: v for k, v in metrics.items() if k not in ("weightsPath", "autoActivateSkipped")},
+            activate=activate,
         )
         settings = get_settings()
         materialize_after_activate(
             get_store(),
             entry,
             dest_dir=settings.registry_materialize_dir,
-            on_activate=bool(self._auto_activate) and settings.registry_materialize_on_activate,
+            on_activate=activate and settings.registry_materialize_on_activate,
             reload_url=settings.vision_reload_url,
             api_key=next(iter(settings.api_keys()), ""),
         )

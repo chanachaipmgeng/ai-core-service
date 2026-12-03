@@ -45,6 +45,8 @@ async def lifespan(_app: FastAPI):
         workers=settings.vision_gpu_workers,
         queue_size=settings.vision_gpu_queue_size,
         devices=settings.device_list(),
+        max_batch=settings.vision_max_batch,
+        batch_window_ms=settings.vision_batch_window_ms,
     )
     yield
     await stop_vision_gpu_workers()

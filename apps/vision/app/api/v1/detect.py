@@ -19,7 +19,7 @@ from app.schemas.vision import (
     VisionReloadResponse,
 )
 from app.services.vision.model_meta import load_model_meta
-from app.services.vision.queue import run_on_vision_gpu
+from app.services.vision.queue import run_on_vision_gpu, run_vision_detect_batched
 from app.services.vision.service import decode_base64_image, get_engine, reset_engine_cache
 
 router = APIRouter(prefix="/v1/vision", tags=["vision"], dependencies=[Depends(require_api_key)])
@@ -130,6 +130,24 @@ async def vision_detect(
             raise ValueError("Provide multipart file or JSON imageBase64")
 
         engine = get_engine()
+
+        if settings.vision_max_batch > 1:
+            # Same model and predict parameters -> may share one forward with other callers.
+            key = (mid, conf, nms, size, tuple(class_list) if class_list is not None else None)
+
+            def _run_many(images: list[bytes]) -> list[dict[str, Any]]:
+                out = engine.detect_batch(
+                    images,
+                    model_id=mid,
+                    confidence=conf,
+                    iou=nms,
+                    imgsz=size,
+                    classes=class_list,
+                )
+                return list(out.get("results", []))
+
+            result = await run_vision_detect_batched(image_bytes, key=key, batch_fn=_run_many)
+            return _to_response(result)
 
         def _run() -> dict[str, Any]:
             return engine.detect(

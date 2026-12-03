@@ -113,18 +113,25 @@ class UltralyticsTrainRunner(TrainRunner):
         imgsz = int(job.get("imgsz") or 640)
         base = job.get("baseVersion") or "yolov8n.pt"
         device = str(job.get("device") or self.device or "cpu")
+        resume_from = job.get("resumeFrom")
+        resuming = bool(resume_from) and Path(str(resume_from)).is_file()
 
-        model = YOLO(base)
-        results = model.train(
-            data=str(data_yaml),
-            epochs=epochs,
-            imgsz=imgsz,
-            device=device,
-            project=str(work_dir / "runs"),
-            name=str(job.get("jobId") or "job"),
-            exist_ok=True,
-            verbose=False,
-        )
+        if resuming:
+            # Ultralytics restores data, epochs, device, and save_dir from the checkpoint.
+            model = YOLO(str(resume_from))
+            results = model.train(resume=True)
+        else:
+            model = YOLO(base)
+            results = model.train(
+                data=str(data_yaml),
+                epochs=epochs,
+                imgsz=imgsz,
+                device=device,
+                project=str(work_dir / "runs"),
+                name=str(job.get("jobId") or "job"),
+                exist_ok=True,
+                verbose=False,
+            )
         # Best weights path from trainer
         weights: Path | None = None
         if getattr(results, "save_dir", None):
@@ -138,6 +145,8 @@ class UltralyticsTrainRunner(TrainRunner):
             "stub": False,
             "backend": "ultralytics",
         }
+        if resuming:
+            metrics["resumedFrom"] = str(resume_from)
         if weights is not None:
             metrics["weightsPath"] = str(weights)
         save_dir = Path(str(results.save_dir)) if getattr(results, "save_dir", None) else None

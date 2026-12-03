@@ -22,7 +22,7 @@ from app.core.settings import get_settings
 from app.services.registry.datasets import reset_dataset_stager
 from app.services.registry.history import reset_history_store
 from app.services.registry.store import get_store, reset_store_cache
-from app.services.registry.train import reset_train_store
+from app.services.registry.train import get_train_store, reset_train_store
 from app.services.registry.workers import reset_worker_reports
 
 
@@ -47,6 +47,8 @@ async def lifespan(_app: FastAPI):
     reset_history_store()
     reset_worker_reports()
     get_store()  # eager construct
+    # Jobs a stopped process left queued or running are re-queued or marked failed.
+    get_train_store().recover()
     yield
     reset_train_store()
     reset_dataset_stager()

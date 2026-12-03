@@ -150,6 +150,11 @@ class TrainJob(BaseModel):
     error: str | None = None
     logs: list[str] = Field(default_factory=list)
     history: list[TrainEpochPoint] = Field(default_factory=list)
+    # 1 for the first run. Each automatic retry, restart recovery, or manual resume adds one.
+    attempts: int = 1
+    maxAttempts: int | None = None
+    # last.pt the latest attempt continued from, when one existed.
+    resumedFrom: str | None = None
     createdAt: str | None = None
     updatedAt: str | None = None
 

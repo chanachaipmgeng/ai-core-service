@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.15.0
+  version: 0.16.0
   description: |
     Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
@@ -1044,6 +1044,38 @@ paths:
       responses:
         "200":
           description: Cancelled job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+        "400":
+          $ref: "#/components/responses/Error"
+  /v1/train/jobs/{jobId}/resume:
+    post:
+      tags: [train]
+      summary: Re-queue a failed or cancelled training job
+      description: |
+        Adds one to attempts and queues the job again. When Ultralytics wrote a
+        last.pt for this job, the new attempt continues from it (resumedFrom).
+        A queued, running, or completed job is 400. Automatic retries
+        (TRAIN_MAX_ATTEMPTS) and restart recovery (TRAIN_AUTO_RESUME) use the
+        same attempt counter.
+      operationId: resumeTrainJob
+      servers:
+        - url: http://localhost:8091
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Re-queued job
           content:
             application/json:
               schema:
@@ -3700,6 +3732,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TrainEpochPoint"
+        attempts:
+          type: integer
+          minimum: 1
+          description: 1 for the first run. Each retry, restart recovery, or manual resume adds one.
+        maxAttempts:
+          type: [integer, "null"]
+          description: Automatic retries stop here (TRAIN_MAX_ATTEMPTS). A manual resume may go past it.
+        resumedFrom:
+          type: [string, "null"]
+          description: Checkpoint (last.pt) the latest attempt continued from, or null.
         createdAt:
           type: [string, "null"]
           format: date-time

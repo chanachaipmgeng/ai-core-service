@@ -37,6 +37,13 @@ docker compose -f deploy/docker-compose.yml \
 | `TRAIN_DEVICE` | `0` | Ultralytics device id / `cuda:0` |
 | `TRAIN_REQUIRE_ENGINE` | `true` | `/ready` 503 if ultralytics missing |
 | `TRAIN_AUTO_REGISTER` | `true` | Writes weights into the store |
+| `TRAIN_MAX_ATTEMPTS` | `3` | Total attempts per job. A failed run is retried; config errors (missing dataset, bad yaml) are not (ADR-023) |
+| `TRAIN_RETRY_BACKOFF_SECONDS` | `30` | Wait before a retry, doubled each time, capped at 300 s |
+| `TRAIN_AUTO_RESUME` | `true` | At startup, re-queue jobs a stopped registry left queued or running; `false` marks them failed |
+
+A retry, a restart recovery, and `POST /v1/train/jobs/{jobId}/resume` (failed or cancelled jobs)
+all continue from the job's `TRAIN_WORK_DIR/jobs/{jobId}/runs/{jobId}/weights/last.pt` when
+Ultralytics wrote one. The job shows `attempts`, `maxAttempts`, and `resumedFrom`.
 
 ### Dataset URIs
 

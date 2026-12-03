@@ -304,6 +304,14 @@ class AiCoreClient:
             .json()
         )
 
+    def resume_train_job(self, job_id: str) -> dict[str, Any]:
+        """Re-queue a failed or cancelled job; it continues from its last.pt when one exists."""
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/train/jobs/{job_id}/resume")
+            .raise_for_status()
+            .json()
+        )
+
     def rollback_model(self, model_key: str, version: str | None = None) -> dict[str, Any]:
         body = {"version": version} if version else None
         return (

@@ -33,6 +33,12 @@ export type TrainJob = {
   metrics?: Record<string, unknown>;
   logs?: string[];
   history?: Array<{ epoch: number; loss?: number | null; accuracy?: number | null }>;
+  /** 1 for the first run; each retry, restart recovery, or resume adds one. */
+  attempts?: number;
+  maxAttempts?: number | null;
+  /** last.pt the latest attempt continued from. */
+  resumedFrom?: string | null;
+  error?: string | null;
 };
 
 /** A BFF job (POST /v1/core/jobs). */
@@ -348,6 +354,16 @@ export class AiCoreClient {
       { method: "POST", headers: { "X-API-Key": this.apiKey } },
     );
     if (!res.ok) throw new Error(`cancelTrainJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  /** Re-queue a failed or cancelled job; it continues from its last.pt when one exists. */
+  async resumeTrainJob(jobId: string): Promise<TrainJob> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/train/jobs/${encodeURIComponent(jobId)}/resume`,
+      { method: "POST", headers: { "X-API-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`resumeTrainJob ${res.status}: ${await res.text()}`);
     return res.json();
   }
 

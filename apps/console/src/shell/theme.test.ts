@@ -5,45 +5,34 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
 
-function token(name: string): string {
-  const match = css.match(new RegExp(`(?:^|[\\s{])${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`, "m"));
+function token(name: string, scope = css): string {
+  const match = scope.match(new RegExp(`(?:^|[\\s{;])${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`, "m"));
   expect(match, name).toBeTruthy();
   return match![1].toLowerCase();
 }
 
-/** Warm means the red channel leads green, and green leads blue. */
-function isWarm(color: string): boolean {
-  const value = Number.parseInt(color.slice(1), 16);
-  const red = (value >> 16) & 255;
-  const green = (value >> 8) & 255;
-  const blue = value & 255;
-  return red >= green && green >= blue && red > blue;
-}
-
 describe("console theme", () => {
-  it("uses a warm paper background and one soft accent", () => {
-    const paper = token("--color-paper");
-    const panel = token("--color-panel");
-    const accent = token("--color-accent");
-    const soft = token("--color-accent-soft");
+  it("uses VaultX Obsidian Glass dark tokens with Cyan/Violet AI Fusion accents and a light mode override", () => {
+    const lightIdx = css.indexOf('html[data-theme="light"]');
+    expect(lightIdx).toBeGreaterThan(0);
+    const darkScope = css.slice(0, lightIdx);
+    const lightScope = css.slice(lightIdx);
 
-    expect(paper).toBe("#f6f1e8");
-    expect(panel).toBe("#fffdf8");
-    expect(accent).toBe("#8d4d36");
-    expect(soft).toBe("#f8ebe3");
-    expect(isWarm(paper)).toBe(true);
-    expect(isWarm(panel)).toBe(true);
-    expect(isWarm(accent)).toBe(true);
-    expect(isWarm(soft)).toBe(true);
+    expect(token("--bg-0", darkScope)).toBe("#04080f");
+    expect(token("--bg-1", darkScope)).toBe("#070d14");
+    expect(token("--accent", darkScope)).toBe("#06b6d4");
+    expect(token("--accent-violet", darkScope)).toBe("#8b5cf6");
 
-    expect(token("--bg-0")).toBe(paper);
-    expect(token("--bg-1")).toBe(panel);
-    expect(token("--accent")).toBe(accent);
-    expect(token("--accent-deep")).toBe(accent);
-    expect(token("--accent-warm")).toBe(accent);
-    expect(token("--glow")).toBe(soft);
-    expect(css).toMatch(/--radius:\s*16px\s*;/);
+    expect(token("--bg-0", lightScope)).toBe("#f1f5f9");
+    expect(token("--bg-1", lightScope)).toBe("#ffffff");
+    expect(token("--accent", lightScope)).toBe("#0891b2");
+
+    expect(css).toMatch(/--radius:\s*18px\s*;/);
     expect(css).toMatch(/--radius-sm:\s*12px\s*;/);
+    expect(css).toContain(".sv-dual-sidebar");
+    expect(css).toContain(".sv-bento-grid");
+    expect(css).toContain(".sv-bento-card");
+    expect(css).toContain(".sv-metric-ribbon");
   });
 
   it("keeps motion short on nav, panels, and status states, and honors reduced motion", () => {

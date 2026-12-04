@@ -1,5 +1,7 @@
+import { KeyRound, Network, RotateCcw } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { ServingConfig } from "../components/ServingConfig";
+import { BentoCard, BentoGrid } from "../components/bento";
 import { CORE_PROCESSES } from "../services/catalog";
 import { useSettings } from "../state/SettingsContext";
 
@@ -9,17 +11,28 @@ export function SettingsPanel() {
   return (
     <>
       <PageHeader
+        eyebrow="CONSOLE CONFIGURATION"
+        tone="slate"
         title="Settings"
         subtitle="Configure the same knobs products use: X-API-Key and AI_CORE_* base URLs. Management BFF consolidates them behind one origin."
         actions={
           <button className="btn secondary" type="button" onClick={reset}>
-            Reset defaults
+            <RotateCcw size={14} aria-hidden="true" />
+            <span>Reset defaults</span>
           </button>
         }
       />
-      <div className="grid cols-2">
-        <div className="card">
-          <h2>Auth & routing</h2>
+
+      <BentoGrid>
+        <BentoCard
+          colSpan="col-span-12 lg:col-span-6"
+          tone="cyan"
+          title="Auth & routing"
+          subtitle="Runtime key stays in sessionStorage only — never baked into the bundle"
+          badge={settings.apiKey ? "key active" : "key unset"}
+          badgeTone={settings.apiKey ? "emerald" : "amber"}
+          icon={<KeyRound size={17} />}
+        >
           <div className="field">
             <label htmlFor="apiKey">X-API-Key</label>
             <input
@@ -69,9 +82,15 @@ export function SettingsPanel() {
             Product repos keep local engines and opt in with <code>AI_CORE_FACE_URL</code> etc. This
             console exercises the shared core the same way — never deletes product locals.
           </p>
-        </div>
-        <div className="card">
-          <h2>Direct process URLs</h2>
+        </BentoCard>
+
+        <BentoCard
+          colSpan="col-span-12 lg:col-span-6"
+          tone="sky"
+          title="Direct process URLs"
+          subtitle="Active only when Management BFF and Vite proxy are turned off"
+          icon={<Network size={17} />}
+        >
           {CORE_PROCESSES.map((p) => (
             <div className="field" key={p.id}>
               <label htmlFor={`url-${p.id}`}>
@@ -90,9 +109,12 @@ export function SettingsPanel() {
               />
             </div>
           ))}
+        </BentoCard>
+
+        <div className="col-span-12">
+          <ServingConfig />
         </div>
-      </div>
-      <ServingConfig />
+      </BentoGrid>
     </>
   );
 }

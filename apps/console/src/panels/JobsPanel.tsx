@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertOctagon,
+  CheckCircle2,
+  Clock,
+  ListChecks,
+  RefreshCw,
+  Send,
+  Terminal,
+} from "lucide-react";
 import { CopyCode } from "../components/CopyCode";
 import { CoreJobView } from "../components/CoreJobView";
 import { PageHeader } from "../components/PageHeader";
+import { BentoCard, BentoGrid, MetricRibbon } from "../components/bento";
 import {
   CORE_JOB_TYPES,
   JOB_TYPE_NOTES,
@@ -100,7 +110,6 @@ export function JobsPanel() {
     setErr("");
     try {
       const created = coreJobBody(jobType, payload, webhook);
-      // Same key on a re-click (network blip, double submit) returns the original job.
       const accepted = await mgmtJson<CoreJob>(settings, "/v1/core/jobs", {
         method: "POST",
         body: JSON.stringify(created),
@@ -177,24 +186,75 @@ export function JobsPanel() {
   ];
 
   const current = jobs[selected] ?? null;
+  const watchedList = ids.map((id) => jobs[id]).filter((j): j is CoreJob => Boolean(j));
+  const succeededCount = watchedList.filter((j) => j.status === "succeeded").length;
+  const activeCount = watchedList.filter((j) => j.status === "queued" || j.status === "running").length;
+  const deadCount = dead ? dead.length : watchedList.filter((j) => j.dead_letter).length;
 
   return (
     <>
       <PageHeader
+        eyebrow="REDIS ASYNC QUEUE"
+        tone="amber"
         title="Jobs"
         subtitle="POST /v1/core/jobs returns job_id immediately. Poll GET /v1/core/jobs/{job_id} for this project."
         actions={
           <button className="btn" type="button" disabled={busy} onClick={() => void refreshAll()}>
-            Refresh watched
+            <RefreshCw size={14} className={busy ? "animate-spin" : ""} aria-hidden="true" />
+            <span>Refresh watched</span>
           </button>
         }
       />
-      <p className="hint">{SURFACE_NOTES.jobs}</p>
+
+      <p className="hint mb-3">{SURFACE_NOTES.jobs}</p>
       <PanelProjectField id="jobs-project" />
-      {err ? <p className="error">{err}</p> : null}
-      <div className="grid cols-2">
-        <div className="card">
-          <h2>Submit</h2>
+      {err ? <p className="error mb-4">{err}</p> : null}
+
+      <MetricRibbon
+        items={[
+          {
+            id: "watched",
+            label: "Watched Jobs",
+            value: ids.length,
+            chip: "THIS TAB",
+            tone: "cyan",
+            icon: <ListChecks size={16} />,
+          },
+          {
+            id: "ok",
+            label: "Succeeded",
+            value: succeededCount,
+            chip: "TERMINAL OK",
+            tone: "emerald",
+            icon: <CheckCircle2 size={16} />,
+          },
+          {
+            id: "active",
+            label: "In-Flight / Queued",
+            value: activeCount,
+            chip: "WORKER LEASE",
+            tone: "amber",
+            icon: <Clock size={16} />,
+          },
+          {
+            id: "dead",
+            label: "Dead Letters",
+            value: deadCount,
+            chip: dead ? "CLUSTER" : "WATCHED",
+            tone: deadCount > 0 ? "rose" : "slate",
+            icon: <AlertOctagon size={16} />,
+          },
+        ]}
+      />
+
+      <BentoGrid>
+        <BentoCard
+          colSpan="col-span-12 lg:col-span-6"
+          tone="violet"
+          title="Submit"
+          subtitle="Enqueue an async job with idempotency protection"
+          icon={<Send size={17} />}
+        >
           <div className="field">
             <label htmlFor="job-type">Type</label>
             <select id="job-type" value={jobType} onChange={(event) => setJobType(event.target.value as CoreJobType)}>
@@ -205,10 +265,10 @@ export function JobsPanel() {
               ))}
             </select>
           </div>
-          <p className="hint">{JOB_TYPE_NOTES[jobType]}</p>
+          <p className="hint mt-0">{JOB_TYPE_NOTES[jobType]}</p>
           <div className="field">
             <label htmlFor="job-payload">Payload JSON</label>
-            <textarea id="job-payload" rows={8} value={payload} onChange={(event) => setPayload(event.target.value)} />
+            <textarea id="job-payload" rows={7} value={payload} onChange={(event) => setPayload(event.target.value)} />
           </div>
           <div className="field">
             <label htmlFor="job-webhook">Webhook URL</label>
@@ -230,100 +290,133 @@ export function JobsPanel() {
           <button className="btn" type="button" disabled={busy} onClick={() => void submit()}>
             {busy ? "Working…" : "Enqueue"}
           </button>
-        </div>
-        <div className="card">
-          <h2>Look up</h2>
-          <div className="field">
-            <label htmlFor="job-lookup">Job id</label>
-            <input id="job-lookup" value={lookup} onChange={(event) => setLookup(event.target.value)} />
+        </BentoCard>
+
+        <BentoCard
+          colSpan="col-span-12 lg:col-span-6"
+          tone="cyan"
+          title="Look up & queue"
+          subtitle="Fetch by job_id or pick from watched runs"
+          badge={`${ids.length} watched`}
+          icon={<ListChecks size={17} />}
+        >
+          <div className="flex flex-wrap items-end gap-2 mb-3">
+            <div className="field flex-1 min-w-[180px] !mb-0">
+              <label htmlFor="job-lookup">Job id</label>
+              <input id="job-lookup" value={lookup} onChange={(event) => setLookup(event.target.value)} />
+            </div>
+            <button className="btn secondary" type="button" disabled={busy || !lookup.trim()} onClick={() => void lookupJob()}>
+              Fetch
+            </button>
           </div>
-          <button className="btn secondary" type="button" disabled={busy || !lookup.trim()} onClick={() => void lookupJob()}>
-            Fetch
-          </button>
           {ids.length === 0 ? <p className="hint">Watched ids stay in this browser tab.</p> : null}
           {ids.length > 0 ? (
-            <table className="ops-table">
-              <thead>
-                <tr>
-                  <th>Job</th>
-                  <th>Type</th>
-                  <th>Status</th>
-                  <th>Attempts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ids.map((id) => {
-                  const row = jobs[id];
-                  return (
-                    <tr key={id} onClick={() => setSelected(id)} style={{ cursor: "pointer" }}>
-                      <td>
-                        <code>{id.slice(0, 8)}</code>
-                      </td>
-                      <td>{row?.type || "…"}</td>
-                      <td>
-                        {row?.status || "…"}{" "}
-                        {row?.dead_letter ? <span className="pill bad">dead letter</span> : null}
-                      </td>
-                      <td>{row ? attemptsLabel(row) : ""}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th>Job</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Attempts</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ids.map((id) => {
+                    const row = jobs[id];
+                    const st = row?.status || "…";
+                    return (
+                      <tr
+                        key={id}
+                        className={selected === id ? "is-selected" : ""}
+                        onClick={() => setSelected(id)}
+                      >
+                        <td>
+                          <code>{id.slice(0, 8)}</code>
+                        </td>
+                        <td>{row?.type || "…"}</td>
+                        <td>
+                          <span className={`pill ${st === "succeeded" ? "ok" : st === "failed" ? "bad" : "warn"}`}>
+                            {st}
+                          </span>{" "}
+                          {row?.dead_letter ? <span className="pill bad">dead letter</span> : null}
+                        </td>
+                        <td className="font-mono">{row ? attemptsLabel(row) : ""}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           ) : null}
-        </div>
-      </div>
-      <div className="card" style={{ marginTop: "1rem" }}>
-        <h2>Result</h2>
-        <CoreJobView job={current} />
-        {canRetryJob(current) ? (
-          <button className="btn secondary" type="button" disabled={busy} onClick={() => void retrySelected()}>
-            Retry with a fresh attempt budget
-          </button>
-        ) : null}
-      </div>
-      <div className="card" style={{ marginTop: "1rem" }}>
-        <h2>Dead letter</h2>
-        <p className="hint">Jobs that failed after every retry, across projects. GET /v1/mgmt/jobs/dead-letter.</p>
-        <button className="btn secondary" type="button" onClick={() => void loadDeadLetter()}>
-          Load dead letters
-        </button>
-        {deadErr ? <p className="error">{deadErr}</p> : null}
-        {dead && dead.length === 0 ? <p className="hint">None.</p> : null}
-        {dead && dead.length > 0 ? (
-          <table className="ops-table">
-            <thead>
-              <tr>
-                <th>Job</th>
-                <th>Project</th>
-                <th>Type</th>
-                <th>Attempts</th>
-                <th>Error</th>
-              </tr>
-            </thead>
-            <tbody>
-              {dead.map((row) => (
-                <tr
-                  key={row.job_id}
-                  onClick={() => {
-                    track(row.job_id);
-                    setJobs((current) => ({ ...current, [row.job_id]: row }));
-                  }}
-                  style={{ cursor: "pointer" }}
-                >
-                  <td>
-                    <code>{row.job_id.slice(0, 8)}</code>
-                  </td>
-                  <td>{row.project_id}</td>
-                  <td>{row.type}</td>
-                  <td>{attemptsLabel(row)}</td>
-                  <td>{(row.error || "").slice(0, 80)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-      </div>
+        </BentoCard>
+
+        <BentoCard
+          colSpan="col-span-12 lg:col-span-7"
+          tone="sky"
+          title="Result"
+          subtitle="Live status, attempts, and executor payload"
+          icon={<Terminal size={17} />}
+        >
+          <CoreJobView job={current} />
+          {canRetryJob(current) ? (
+            <button className="btn secondary mt-3" type="button" disabled={busy} onClick={() => void retrySelected()}>
+              Retry with a fresh attempt budget
+            </button>
+          ) : null}
+        </BentoCard>
+
+        <BentoCard
+          colSpan="col-span-12 lg:col-span-5"
+          tone="rose"
+          title="Dead letter"
+          subtitle="Jobs that failed after every retry, across projects (GET /v1/mgmt/jobs/dead-letter)"
+          icon={<AlertOctagon size={17} />}
+          headerExtra={
+            <button className="btn secondary" type="button" onClick={() => void loadDeadLetter()}>
+              Load dead letters
+            </button>
+          }
+        >
+          {deadErr ? <p className="error">{deadErr}</p> : null}
+          {dead && dead.length === 0 ? <p className="hint">None.</p> : null}
+          {dead && dead.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th>Job</th>
+                    <th>Project</th>
+                    <th>Type</th>
+                    <th>Attempts</th>
+                    <th>Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dead.map((row) => (
+                    <tr
+                      key={row.job_id}
+                      onClick={() => {
+                        track(row.job_id);
+                        setJobs((current) => ({ ...current, [row.job_id]: row }));
+                      }}
+                    >
+                      <td>
+                        <code>{row.job_id.slice(0, 8)}</code>
+                      </td>
+                      <td>{row.project_id}</td>
+                      <td>{row.type}</td>
+                      <td className="font-mono">{attemptsLabel(row)}</td>
+                      <td>{(row.error || "").slice(0, 80)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </BentoCard>
+      </BentoGrid>
+
       <CopyCode hint="The sample is the JSON currently in the form, sent to the management BFF." calls={calls} />
     </>
   );

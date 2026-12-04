@@ -48,7 +48,7 @@ function Invoke-HttpRaw {
         Method      = $Method
         Uri         = $Uri
         Headers     = $Headers
-        TimeoutSec  = 15
+        TimeoutSec  = 30
         ErrorAction = 'Stop'
     }
     if ($null -ne $Body) {

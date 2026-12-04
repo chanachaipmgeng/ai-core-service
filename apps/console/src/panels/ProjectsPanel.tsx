@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FolderKanban, Gauge, KeyRound, Plus, Shield, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import { BentoCard, BentoGrid, MetricRibbon } from "../components/bento";
 import {
   explain,
   mgmtJson,
@@ -174,222 +176,316 @@ export function ProjectsPanel() {
     }
   }
 
+  const storeProjects = projects.filter((p) => p.source === "store").length;
+  const activeKeyCount = keys.filter((k) => !k.revokedAt).length;
+
   return (
     <>
       <PageHeader
+        eyebrow="IDENTITY & ACCESS GOVERNANCE"
+        tone="cyan"
         title="Projects & API keys"
         subtitle="Create a project, set its rate limit and token budget, and issue a scoped key. The raw key is shown once."
       />
-      {note ? <p className="hint">{note}</p> : null}
-      {err ? <p className="error">{err}</p> : null}
 
-      <div className="grid cols-2">
-        <div className="card">
-          <h2>New project</h2>
-          <div className="field">
-            <label htmlFor="project-id">Project id</label>
-            <input
-              id="project-id"
-              value={projectId}
-              onChange={(event) => setProjectId(event.target.value)}
-              placeholder="acme"
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="project-name">Name</label>
-            <input id="project-name" value={name} onChange={(event) => setName(event.target.value)} disabled={busy} />
-          </div>
-          <div className="field">
-            <label htmlFor="project-rate">Rate limit (requests / minute)</label>
-            <input
-              id="project-rate"
-              type="number"
-              min={1}
-              value={createRate}
-              onChange={(event) => setCreateRate(Number(event.target.value))}
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="project-quota">Token budget</label>
-            <input
-              id="project-quota"
-              type="number"
-              min={1}
-              value={createQuota}
-              onChange={(event) => setCreateQuota(Number(event.target.value))}
-              disabled={busy}
-            />
-          </div>
-          <button className="btn" type="button" disabled={busy || !projectId.trim()} onClick={() => void createProject()}>
-            Create project
-          </button>
-        </div>
+      {note ? <p className="hint mb-3">{note}</p> : null}
+      {err ? <p className="error mb-4">{err}</p> : null}
 
-        <div className="card">
-          <h2>Limits</h2>
-          {!current ? <p className="hint">Create a project to edit its rate limit and token budget.</p> : null}
-          {current ? (
-            <>
-              <p className="meta">
-                {current.projectId} · {current.source === "env" ? "environment" : "store"}
-              </p>
+      <MetricRibbon
+        items={[
+          {
+            id: "total",
+            label: "Registered Projects",
+            value: projects.length,
+            chip: `${storeProjects} STORE · ${projects.length - storeProjects} ENV`,
+            tone: "cyan",
+            icon: <FolderKanban size={16} />,
+          },
+          {
+            id: "active-keys",
+            label: "Active Keys",
+            value: activeKeyCount,
+            chip: current ? current.projectId : "NO SELECTION",
+            tone: "emerald",
+            icon: <KeyRound size={16} />,
+          },
+          {
+            id: "rate",
+            label: "Selected Rate Cap",
+            value: current ? current.rateLimitPerMin : "—",
+            unit: current ? "req/min" : undefined,
+            chip: "SLIDING WINDOW",
+            tone: "amber",
+            icon: <Gauge size={16} />,
+          },
+          {
+            id: "budget",
+            label: "Token Budget",
+            value: current ? current.tokenQuota.toLocaleString() : "—",
+            chip: "SHA-256 SCOPED",
+            tone: "violet",
+            icon: <Shield size={16} />,
+          },
+        ]}
+      />
+
+      <BentoGrid>
+        <BentoCard
+          colSpan="col-span-12 xl:col-span-7"
+          tone="cyan"
+          title="Projects"
+          subtitle="Click any row to inspect limits and manage scoped API keys"
+          badge={`${projects.length} total`}
+          icon={<FolderKanban size={17} />}
+        >
+          {projects.length === 0 ? (
+            <p className="hint">No projects yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th>Project</th>
+                    <th>Name</th>
+                    <th>Rate / min</th>
+                    <th>Token budget</th>
+                    <th>Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {projects.map((row) => (
+                    <tr
+                      key={row.projectId}
+                      className={row.projectId === selected ? "is-selected" : ""}
+                      onClick={() => setSelected(row.projectId)}
+                    >
+                      <td>
+                        <strong>{row.projectId}</strong>
+                        {row.projectId === selected ? " · selected" : ""}
+                      </td>
+                      <td>{row.name}</td>
+                      <td className="font-mono">{row.rateLimitPerMin}</td>
+                      <td className="font-mono">{row.tokenQuota.toLocaleString()}</td>
+                      <td>
+                        <span className={`pill ${row.source === "store" ? "ok" : "warn"}`}>
+                          {row.source}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </BentoCard>
+
+        <div className="col-span-12 xl:col-span-5 flex flex-col gap-4">
+          <BentoCard
+            tone="amber"
+            title="Limits"
+            subtitle={current ? `${current.projectId} · ${current.source === "env" ? "environment" : "store"}` : undefined}
+            icon={<SlidersHorizontal size={17} />}
+            compact
+          >
+            {!current ? <p className="hint">Create a project to edit its rate limit and token budget.</p> : null}
+            {current ? (
+              <>
+                <div className="grid cols-2">
+                  <div className="field">
+                    <label htmlFor="edit-rate">Rate limit (requests / minute)</label>
+                    <input
+                      id="edit-rate"
+                      type="number"
+                      min={1}
+                      value={rate}
+                      onChange={(event) => setRate(Number(event.target.value))}
+                      disabled={busy || current.source !== "store"}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="edit-quota">Token budget</label>
+                    <input
+                      id="edit-quota"
+                      type="number"
+                      min={1}
+                      value={quota}
+                      onChange={(event) => setQuota(Number(event.target.value))}
+                      disabled={busy || current.source !== "store"}
+                    />
+                  </div>
+                </div>
+                {current.source === "store" ? (
+                  <button className="btn secondary" type="button" disabled={busy} onClick={() => void saveLimits()}>
+                    Save limits
+                  </button>
+                ) : (
+                  <p className="hint">This project comes from CORE_API_KEYS or PROJECT_API_KEYS. Restart to change it.</p>
+                )}
+              </>
+            ) : null}
+          </BentoCard>
+
+          <BentoCard
+            tone="violet"
+            title="New project"
+            subtitle="Provision an isolated project quota and key namespace"
+            icon={<Plus size={17} />}
+            compact
+          >
+            <div className="grid cols-2">
               <div className="field">
-                <label htmlFor="edit-rate">Rate limit (requests / minute)</label>
+                <label htmlFor="project-id">Project id</label>
                 <input
-                  id="edit-rate"
-                  type="number"
-                  min={1}
-                  value={rate}
-                  onChange={(event) => setRate(Number(event.target.value))}
-                  disabled={busy || current.source !== "store"}
+                  id="project-id"
+                  value={projectId}
+                  onChange={(event) => setProjectId(event.target.value)}
+                  placeholder="acme"
+                  disabled={busy}
                 />
               </div>
               <div className="field">
-                <label htmlFor="edit-quota">Token budget</label>
+                <label htmlFor="project-name">Name</label>
+                <input id="project-name" value={name} onChange={(event) => setName(event.target.value)} disabled={busy} />
+              </div>
+              <div className="field">
+                <label htmlFor="project-rate">Rate limit (requests / minute)</label>
                 <input
-                  id="edit-quota"
+                  id="project-rate"
                   type="number"
                   min={1}
-                  value={quota}
-                  onChange={(event) => setQuota(Number(event.target.value))}
-                  disabled={busy || current.source !== "store"}
+                  value={createRate}
+                  onChange={(event) => setCreateRate(Number(event.target.value))}
+                  disabled={busy}
                 />
               </div>
-              {current.source === "store" ? (
-                <button className="btn secondary" type="button" disabled={busy} onClick={() => void saveLimits()}>
-                  Save limits
-                </button>
-              ) : (
-                <p className="hint">This project comes from CORE_API_KEYS or PROJECT_API_KEYS. Restart to change it.</p>
-              )}
-            </>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="card" style={{ marginTop: "1rem" }}>
-        <h2>Projects</h2>
-        {projects.length === 0 ? <p className="hint">No projects yet.</p> : null}
-        {projects.length > 0 ? (
-          <table className="ops-table">
-            <thead>
-              <tr>
-                <th>Project</th>
-                <th>Name</th>
-                <th>Rate / min</th>
-                <th>Token budget</th>
-                <th>Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projects.map((row) => (
-                <tr key={row.projectId} onClick={() => setSelected(row.projectId)}>
-                  <td>
-                    <strong>{row.projectId}</strong>
-                    {row.projectId === selected ? " · selected" : ""}
-                  </td>
-                  <td>{row.name}</td>
-                  <td>{row.rateLimitPerMin}</td>
-                  <td>{row.tokenQuota}</td>
-                  <td>{row.source}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-      </div>
-
-      <div className="card" style={{ marginTop: "1rem" }}>
-        <h2>Keys {current ? `· ${current.projectId}` : ""}</h2>
-        <p className="hint">
-          Scopes are the services this key may call through <code>/v1/core/*</code>. Train jobs need{" "}
-          <code>registry</code>. RAG ingest needs <code>rag</code>. OCR, stream, guardrails, and inference
-          routes need their own scopes. The server stores sha256 only.
-        </p>
-        {current?.source === "store" ? (
-          <>
-            <div className="field">
-              <label htmlFor="key-name">Key name</label>
-              <input id="key-name" value={keyName} onChange={(event) => setKeyName(event.target.value)} disabled={busy} />
+              <div className="field">
+                <label htmlFor="project-quota">Token budget</label>
+                <input
+                  id="project-quota"
+                  type="number"
+                  min={1}
+                  value={createQuota}
+                  onChange={(event) => setCreateQuota(Number(event.target.value))}
+                  disabled={busy}
+                />
+              </div>
             </div>
-            <div className="check-row">
-              {SERVICE_SCOPES.map((scope) => (
-                <label key={scope}>
-                  <input
-                    type="checkbox"
-                    checked={scopes[scope]}
-                    onChange={(event) => setScopes((prev) => ({ ...prev, [scope]: event.target.checked }))}
-                  />
-                  {scope}
-                </label>
-              ))}
-            </div>
-            <button className="btn" type="button" disabled={busy} onClick={() => void issueKey()}>
-              Issue key
+            <button className="btn" type="button" disabled={busy || !projectId.trim()} onClick={() => void createProject()}>
+              Create project
             </button>
-          </>
-        ) : (
-          <p className="hint">Issue a scoped key on a project created here. Environment keys stay in the process env.</p>
-        )}
-        {revealed ? (
-          <div className="secret-once">
-            <strong>Copy this key now.</strong>
-            <div className="hint">It is not stored. A later list shows the hash and prefix only.</div>
-            <code>{revealed}</code>
-            <div className="row">
-              <button
-                className="btn secondary"
-                type="button"
-                onClick={() => void navigator.clipboard.writeText(revealed)}
-              >
-                Copy key
+          </BentoCard>
+        </div>
+
+        <BentoCard
+          colSpan="col-span-12"
+          tone="emerald"
+          title={`Keys ${current ? `· ${current.projectId}` : ""}`}
+          subtitle="Scopes restrict which /v1/core/* services a key can reach; server stores SHA-256 hashes only"
+          badge={`${activeKeyCount} active`}
+          icon={<KeyRound size={17} />}
+        >
+          <p className="hint mt-0">
+            Scopes are the services this key may call through <code>/v1/core/*</code>. Train jobs need{" "}
+            <code>registry</code>. RAG ingest needs <code>rag</code>. OCR, stream, guardrails, and inference
+            routes need their own scopes. The server stores sha256 only.
+          </p>
+          {current?.source === "store" ? (
+            <>
+              <div className="field max-w-sm">
+                <label htmlFor="key-name">Key name</label>
+                <input id="key-name" value={keyName} onChange={(event) => setKeyName(event.target.value)} disabled={busy} />
+              </div>
+              <div className="check-row">
+                {SERVICE_SCOPES.map((scope) => (
+                  <label key={scope}>
+                    <input
+                      type="checkbox"
+                      checked={scopes[scope]}
+                      onChange={(event) => setScopes((prev) => ({ ...prev, [scope]: event.target.checked }))}
+                    />
+                    {scope}
+                  </label>
+                ))}
+              </div>
+              <button className="btn" type="button" disabled={busy} onClick={() => void issueKey()}>
+                Issue key
               </button>
-              <button className="btn secondary" type="button" onClick={() => setRevealed("")}>
-                Dismiss
-              </button>
+            </>
+          ) : (
+            <p className="hint">Issue a scoped key on a project created here. Environment keys stay in the process env.</p>
+          )}
+          {revealed ? (
+            <div className="secret-once">
+              <strong>Copy this key now.</strong>
+              <div className="hint">It is not stored. A later list shows the hash and prefix only.</div>
+              <code>{revealed}</code>
+              <div className="row">
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(revealed)}
+                >
+                  Copy key
+                </button>
+                <button className="btn secondary" type="button" onClick={() => setRevealed("")}>
+                  Dismiss
+                </button>
+              </div>
             </div>
-          </div>
-        ) : null}
-        {keys.length === 0 ? <p className="hint">No keys for this project.</p> : null}
-        {keys.length > 0 ? (
-          <table className="ops-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Prefix / hash</th>
-                <th>Scopes</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.map((row) => (
-                <tr key={row.keyId || row.keyHash}>
-                  <td>
-                    {row.name}
-                    <div className="meta">{row.source || "store"}</div>
-                  </td>
-                  <td>
-                    <div className="meta">{row.prefix ? `${row.prefix}…` : "env"}</div>
-                    <div className="meta">{row.keyHash.slice(0, 16)}…</div>
-                  </td>
-                  <td>{row.scopes.join(", ")}</td>
-                  <td>{row.revokedAt ? `revoked ${row.revokedAt}` : "active"}</td>
-                  <td>
-                    {row.source === "store" && row.keyId && !row.revokedAt ? (
-                      <button className="btn secondary" type="button" disabled={busy} onClick={() => void revoke(row.keyId!)}>
-                        Revoke
-                      </button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-      </div>
+          ) : null}
+          {keys.length === 0 ? <p className="hint mt-3">No keys for this project.</p> : null}
+          {keys.length > 0 ? (
+            <div className="overflow-x-auto mt-3">
+              <table className="ops-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Prefix / hash</th>
+                    <th>Scopes</th>
+                    <th>Status</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {keys.map((row) => (
+                    <tr key={row.keyId || row.keyHash}>
+                      <td>
+                        <strong>{row.name}</strong>
+                        <div className="meta">{row.source || "store"}</div>
+                      </td>
+                      <td>
+                        <div className="meta">{row.prefix ? `${row.prefix}…` : "env"}</div>
+                        <div className="meta">{row.keyHash.slice(0, 16)}…</div>
+                      </td>
+                      <td>
+                        <div className="flex flex-wrap gap-1">
+                          {row.scopes.map((sc) => (
+                            <span key={sc} className="sv-bento-card__badge" data-tone="cyan">
+                              {sc}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`pill ${row.revokedAt ? "bad" : "ok"}`}>
+                          {row.revokedAt ? `revoked ${row.revokedAt}` : "active"}
+                        </span>
+                      </td>
+                      <td>
+                        {row.source === "store" && row.keyId && !row.revokedAt ? (
+                          <button className="btn secondary" type="button" disabled={busy} onClick={() => void revoke(row.keyId!)}>
+                            Revoke
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </BentoCard>
+      </BentoGrid>
     </>
   );
 }

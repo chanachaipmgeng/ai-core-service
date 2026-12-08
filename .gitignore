@@ -15,3 +15,5 @@ clients/typescript/dist/
 *.mp3
 .DS_Store
 artifacts-verify/
+# Local runtime state (registry default REGISTRY_DATA_DIR)
+/data/

@@ -8,6 +8,7 @@ import socket
 from contextlib import contextmanager
 from typing import Iterator
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -215,6 +216,91 @@ def test_public_dns_answer_passes(monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
     monkeypatch.setattr(socket, "getaddrinfo", _fake_dns("93.184.216.34"))
     asyncio.run(check_webhook_target("https://hooks.example.com/job", get_settings()))
+
+
+def _hook_job(url: str) -> Job:
+    return Job(
+        job_id="j2",
+        project_id="alpha",
+        type="video",
+        status="succeeded",
+        payload={},
+        webhook_url=url,
+        result=None,
+        error=None,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+
+
+def test_delivery_connects_to_the_checked_address_not_a_second_lookup(monkeypatch: pytest.MonkeyPatch):
+    """DNS rebinding: the first answer is public, any later answer is private."""
+    monkeypatch.setenv("JOB_WEBHOOK_ALLOW_PRIVATE", "false")
+    get_settings.cache_clear()
+    answers = iter(["93.184.216.34", "127.0.0.1", "127.0.0.1"])
+
+    def rebinding_dns(host, port, *args, **kwargs):
+        return _fake_dns(next(answers))(host, port)
+
+    monkeypatch.setattr(socket, "getaddrinfo", rebinding_dns)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(204)
+
+    job = _hook_job("https://hooks.example.com:8443/job?x=1")
+    asyncio.run(deliver_webhook(job, transport=httpx.MockTransport(handler)))
+    assert len(seen) == 1
+    sent = seen[0]
+    assert sent.url.host == "93.184.216.34"
+    assert sent.url.port == 8443
+    assert sent.url.raw_path == b"/job?x=1"
+    assert sent.headers["host"] == "hooks.example.com:8443"
+    assert sent.extensions["sni_hostname"] == "hooks.example.com"
+    get_settings.cache_clear()
+
+
+def test_delivery_tries_the_next_checked_address(monkeypatch: pytest.MonkeyPatch):
+    get_settings.cache_clear()
+
+    def two_answers(host, port, *args, **kwargs):
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.35", port)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", two_answers)
+    tried: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tried.append(request.url.host)
+        if len(tried) == 1:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200)
+
+    asyncio.run(deliver_webhook(_hook_job("http://hooks.example.com/job"), transport=httpx.MockTransport(handler)))
+    assert tried == ["93.184.216.34", "93.184.216.35"]
+    get_settings.cache_clear()
+
+
+def test_one_private_answer_blocks_delivery_before_any_connect(monkeypatch: pytest.MonkeyPatch):
+    get_settings.cache_clear()
+
+    def mixed(host, port, *args, **kwargs):
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", port)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", mixed)
+
+    def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover - must not run
+        raise AssertionError("connected despite a private answer")
+
+    with pytest.raises(WebhookRejected):
+        asyncio.run(deliver_webhook(_hook_job("https://hooks.example.com/job"), transport=httpx.MockTransport(handler)))
+    get_settings.cache_clear()
 
 
 def test_allow_private_is_a_dev_escape_hatch(monkeypatch: pytest.MonkeyPatch):

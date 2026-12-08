@@ -16,7 +16,7 @@ One concern: what must stay closed. The full text is `docs/ops/security-baseline
 - Network: publish gateway, face, vision, and registry ports as `"${UPSTREAM_BIND:-0.0.0.0}:PORT:PORT"`. Production sets `UPSTREAM_BIND=127.0.0.1` and points `GATEWAY_URL`, `FACE_URL`, `VISION_URL`, `REGISTRY_URL` at the compose service names. `scripts/test_all.sh` fails on an upstream port without `UPSTREAM_BIND`. On Kubernetes, a NetworkPolicy lets only mgmt (and registry → vision `:8090` reload) reach them. Postgres publishes on `OPS_POSTGRES_BIND` (default `127.0.0.1`).
 - Token cost is decided by the BFF: `TOKEN_COST_RULES` (longest `/v1/core/` prefix wins) else `DEFAULT_TOKEN_COST`. `X-Token-Cost` and a job's `tokens` can raise the debit, never lower it.
 - `CORE_MAX_BODY_BYTES` caps every `/v1/core/*` body (413). Check the key first, so an unauthenticated caller never makes the BFF read a body.
-- Webhooks: http(s) only, no userinfo, no redirects. Refuse private, loopback, link-local, metadata, multicast, and reserved targets at submit and again after DNS. `JOB_WEBHOOK_SECRET` signs `timestamp.body` with HMAC-SHA256.
+- Webhooks: http(s) only, no userinfo, no redirects. Refuse private, loopback, link-local, metadata, multicast, and reserved targets at submit and again after DNS, then connect to that checked address (keep `Host` and SNI; never resolve twice). `JOB_WEBHOOK_SECRET` signs `timestamp.body` with HMAC-SHA256.
 - Ops Console key (ADR-017): the operator pastes it in Settings. It lives in `sessionStorage` only. Read `import.meta.env.VITE_*` by static name. `apps/console/vite.config.ts` refuses a non-empty `VITE_*` whose name contains `KEY`, `SECRET`, `TOKEN`, `PASSWORD`, or `CREDENTIAL`. nginx forwards the browser's `X-API-Key` and adds none.
 
 ## Don't

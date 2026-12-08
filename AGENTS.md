@@ -53,7 +53,7 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
   `CORS_ALLOW_ORIGINS=*`, and (BFF) a missing or shared `PROXY_API_KEY`. It lives once in
   `libs/ai_core_common/security.py`, imported by every app (`PYTHONPATH` includes `libs`). The BFF owns token cost
   (`TOKEN_COST_RULES`; a caller can raise it, never lower it), caps bodies (`CORE_MAX_BODY_BYTES`), and
-  refuses private webhook targets. Upstream ports publish on `UPSTREAM_BIND` (production: `127.0.0.1`,
+  refuses private webhook targets (DNS pinned at delivery). Upstream ports publish on `UPSTREAM_BIND` (production: `127.0.0.1`,
   BFF on service names; production mgmt refuses `host.docker.internal` upstream URLs)
 - Observability (`docs/ops/observability.md`): `libs/ai_core_common/observability.py`, imported by every
   app. It is the outermost middleware: `X-Request-Id` in and out, one access log line

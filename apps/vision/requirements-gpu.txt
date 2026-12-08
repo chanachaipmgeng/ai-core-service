@@ -1,8 +1,8 @@
 # GPU Ultralytics stack for deploy/Dockerfile.vision.gpu
 # Install torch from the CUDA index in the Dockerfile (not from PyPI CPU wheels).
-numpy>=1.26.0
-opencv-python-headless>=4.10.0
-ultralytics>=8.3.0
+numpy>=2.5.5
+opencv-python-headless>=5.1.0.95
+ultralytics>=8.4.227
 # onnxruntime-gpu optional for VISION_ENGINE=onnx on the same image
-onnxruntime-gpu==1.21.0
-onnx>=1.16.0
+onnxruntime-gpu==1.32.0
+onnx>=1.23.2

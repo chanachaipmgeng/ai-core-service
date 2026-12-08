@@ -32,6 +32,27 @@ type DeployBody = {
   rolledBackFrom?: string | null;
 };
 
+type Comparison = {
+  compareId: string;
+  candidateVersion: string;
+  baselineVersion: string;
+  metric: string;
+  tolerance: number;
+  status: "queued" | "running" | "completed" | "failed";
+  candidateScore?: number | null;
+  baselineScore?: number | null;
+  delta?: number | null;
+  passed?: boolean | null;
+  engine: string;
+  synthetic?: boolean;
+  error?: string | null;
+  createdAt?: string | null;
+};
+
+function fmtScore(v: number | null | undefined) {
+  return typeof v === "number" ? v.toFixed(4) : "—";
+}
+
 export function RegistryPanel() {
   const { settings } = useSettings();
   const [models, setModels] = useState("");
@@ -44,6 +65,10 @@ export function RegistryPanel() {
   const [version, setVersion] = useState("0.1.0");
   const [classList, setClassList] = useState("helmet,vest");
   const [trainNotes, setTrainNotes] = useState("console stub");
+  const [compares, setCompares] = useState<Comparison[]>([]);
+  const [compareData, setCompareData] = useState("");
+  const [compareMetric, setCompareMetric] = useState("mAP50-95");
+  const [compareTolerance, setCompareTolerance] = useState("0");
 
   const refresh = useCallback(async () => {
     setErr("");
@@ -63,6 +88,16 @@ export function RegistryPanel() {
         setDetail(d);
       } catch {
         setDetail(null);
+      }
+      try {
+        const c = await apiJson<{ items: Comparison[] }>(
+          settings,
+          "registry",
+          `/v1/models/${encodeURIComponent(modelKey)}/compare`,
+        );
+        setCompares(c.items || []);
+      } catch {
+        setCompares([]);
       }
     } catch (e) {
       setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
@@ -223,6 +258,42 @@ export function RegistryPanel() {
     }
   }
 
+  async function compare() {
+    setBusy(true);
+    setErr("");
+    try {
+      let row = await apiJson<Comparison>(
+        settings,
+        "registry",
+        `/v1/models/${encodeURIComponent(modelKey)}/compare`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            candidate: version,
+            metric: compareMetric,
+            tolerance: Number(compareTolerance) || 0,
+            ...(compareData.trim() ? { datasetUri: compareData.trim() } : {}),
+          }),
+        },
+      );
+      // Stub scores finish at once; a real YOLO val can take minutes. Poll for up to ~10 min.
+      for (let i = 0; i < 600 && (row.status === "queued" || row.status === "running"); i += 1) {
+        await new Promise((r) => setTimeout(r, i < 10 ? 200 : 1000));
+        row = await apiJson<Comparison>(
+          settings,
+          "registry",
+          `/v1/models/${encodeURIComponent(modelKey)}/compare/${encodeURIComponent(row.compareId)}`,
+        );
+      }
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function download() {
     setBusy(true);
     setErr("");
@@ -368,7 +439,79 @@ export function RegistryPanel() {
           ))}
         </div>
       </div>
-      {err ? <p className="error">{err}</p> : null}
+      <div className="card" style={{ marginTop: "1rem" }}>
+        <h2>Compare with production · {version}</h2>
+        <p className="hint">
+          Scores the version in the field and the current production on the same validation data (ADR-024). With
+          REGISTRY_PROMOTE_GATE=compare, Activate and Promote return 409 until the latest comparison passed.
+        </p>
+        <div className="row">
+          <div className="field">
+            <label>datasetUri (YOLO data yaml)</label>
+            <input
+              value={compareData}
+              placeholder="/data/datasets/val/data.yaml"
+              onChange={(e) => setCompareData(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label>metric</label>
+            <select value={compareMetric} onChange={(e) => setCompareMetric(e.target.value)}>
+              <option value="mAP50-95">mAP50-95</option>
+              <option value="mAP50">mAP50</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>tolerance</label>
+            <input
+              value={compareTolerance}
+              inputMode="decimal"
+              onChange={(e) => setCompareTolerance(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="row">
+          <button
+            className="btn"
+            type="button"
+            disabled={busy || !detail?.currentVersion || detail.currentVersion === version}
+            onClick={() => void compare()}
+          >
+            Compare
+          </button>
+        </div>
+        <div className="job-list" style={{ marginTop: "0.75rem" }}>
+          {compares.length === 0 ? <p className="hint">No comparisons for this modelKey yet.</p> : null}
+          {compares.map((c) => (
+            <div key={c.compareId} className="job-row">
+              <div className="row" style={{ gap: "0.45rem", alignItems: "center" }}>
+                <span
+                  className={`pill ${c.status !== "completed" ? (c.status === "failed" ? "bad" : "warn") : c.passed ? "ok" : "bad"}`}
+                >
+                  {c.status === "completed" ? (c.passed ? "passed" : "worse") : c.status}
+                </span>
+                <strong>
+                  {c.candidateVersion} vs {c.baselineVersion}
+                </strong>
+                <span className="meta">
+                  {c.metric} {fmtScore(c.candidateScore)} vs {fmtScore(c.baselineScore)} (Δ {fmtScore(c.delta)}, tol{" "}
+                  {c.tolerance}) · {c.engine}
+                  {c.synthetic ? " · synthetic" : ""}
+                </span>
+              </div>
+              {c.error ? <div className="meta">{c.error}</div> : null}
+            </div>
+          ))}
+        </div>
+      </div>
+      {err ? (
+        <p className="error">
+          {err.includes("promote_gated")
+            ? "Promote gate: compare this version with production first (Compare card above).\n"
+            : ""}
+          {err}
+        </p>
+      ) : null}
       {smokeOut ? (
         <div className="card" style={{ marginTop: "1rem" }}>
           <h2>Promote &amp; smoke result</h2>

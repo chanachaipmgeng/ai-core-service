@@ -85,3 +85,22 @@ async def cancel_job(job_id: str, request: Request) -> TrainJob:
     cancelled = store.cancel_job(job_id)
     assert cancelled is not None
     return cancelled
+
+
+@router.post("/jobs/{job_id}/resume", response_model=TrainJob)
+async def resume_job(job_id: str, request: Request) -> TrainJob:
+    """Re-queue a failed or cancelled job. A later attempt continues from its last.pt."""
+    store = get_train_store()
+    try:
+        resumed = store.resume_job(job_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("bad_request", str(exc), 400, _request_id(request)),
+        ) from exc
+    if resumed is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=error_body("not_found", f"Unknown jobId: {job_id}", 404, _request_id(request)),
+        )
+    return resumed

@@ -20,6 +20,9 @@ type TrainJob = {
   error?: string | null;
   logs?: string[] | null;
   history?: TrainPoint[] | null;
+  attempts?: number | null;
+  maxAttempts?: number | null;
+  resumedFrom?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 };
@@ -139,6 +142,21 @@ export function TrainPanel() {
     setErr("");
     try {
       await apiJson(settings, "registry", `/v1/train/jobs/${encodeURIComponent(jobId)}/cancel`, {
+        method: "POST",
+      });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiError ? `${e.message}\n${e.body}` : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resumeJob(jobId: string) {
+    setBusy(true);
+    setErr("");
+    try {
+      await apiJson(settings, "registry", `/v1/train/jobs/${encodeURIComponent(jobId)}/resume`, {
         method: "POST",
       });
       await refresh();
@@ -324,6 +342,8 @@ export function TrainPanel() {
                   </div>
                   <div className="meta" style={{ marginTop: "0.35rem" }}>
                     epochs={j.epochs ?? "?"} · imgsz={j.imgsz ?? "?"}
+                    {(j.attempts ?? 1) > 1 ? ` · attempt ${j.attempts}/${j.maxAttempts ?? "?"}` : ""}
+                    {j.resumedFrom ? " · resumed from last.pt" : ""}
                     {j.notes ? ` · ${j.notes}` : ""}
                     {j.updatedAt ? ` · ${j.updatedAt}` : ""}
                   </div>
@@ -337,6 +357,17 @@ export function TrainPanel() {
                   {j.status === "queued" || j.status === "running" ? (
                     <button className="btn secondary" type="button" disabled={busy} onClick={() => void cancelJob(j.jobId)}>
                       Cancel
+                    </button>
+                  ) : null}
+                  {j.status === "failed" || j.status === "cancelled" ? (
+                    <button
+                      className="btn secondary"
+                      type="button"
+                      disabled={busy}
+                      title="Queue again as a new attempt; continues from last.pt when one exists"
+                      onClick={() => void resumeJob(j.jobId)}
+                    >
+                      Resume
                     </button>
                   ) : null}
                 </div>

@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     vision_imgsz: int = 640
     vision_gpu_workers: int = 1
     vision_gpu_queue_size: int = 64
+    # Dynamic batching of single-frame POST /v1/vision/detect calls. 1 = off (one frame per
+    # forward). Above 1, frames with the same model and predict parameters that are queued
+    # within VISION_BATCH_WINDOW_MS share one forward of at most this many frames.
+    vision_max_batch: int = 1
+    vision_batch_window_ms: float = 5.0
     vision_max_image_bytes: int = 15 * 1024 * 1024
     vision_onnx_providers: str = "CUDAExecutionProvider,CPUExecutionProvider"
     # Optional Triton URL seam (stub only)

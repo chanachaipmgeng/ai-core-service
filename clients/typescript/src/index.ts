@@ -33,6 +33,35 @@ export type TrainJob = {
   metrics?: Record<string, unknown>;
   logs?: string[];
   history?: Array<{ epoch: number; loss?: number | null; accuracy?: number | null }>;
+  /** 1 for the first run; each retry, restart recovery, or resume adds one. */
+  attempts?: number;
+  maxAttempts?: number | null;
+  /** last.pt the latest attempt continued from. */
+  resumedFrom?: string | null;
+  error?: string | null;
+};
+
+/** Offline candidate-vs-production comparison (ADR-024). */
+export type ModelComparison = {
+  compareId: string;
+  modelKey: string;
+  candidateVersion: string;
+  baselineVersion: string;
+  metric: "mAP50-95" | "mAP50";
+  tolerance: number;
+  datasetUri?: string | null;
+  imgsz?: number;
+  status: "queued" | "running" | "completed" | "failed";
+  candidateScore?: number | null;
+  baselineScore?: number | null;
+  delta?: number | null;
+  passed?: boolean | null;
+  engine: string;
+  /** True when scores come from stored metrics or a hash, not a val run. */
+  synthetic?: boolean;
+  error?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 };
 
 /** A BFF job (POST /v1/core/jobs). */
@@ -348,6 +377,45 @@ export class AiCoreClient {
       { method: "POST", headers: { "X-API-Key": this.apiKey } },
     );
     if (!res.ok) throw new Error(`cancelTrainJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  /** Re-queue a failed or cancelled job; it continues from its last.pt when one exists. */
+  async resumeTrainJob(jobId: string): Promise<TrainJob> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/train/jobs/${encodeURIComponent(jobId)}/resume`,
+      { method: "POST", headers: { "X-API-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`resumeTrainJob ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  /** Queue an offline comparison of a candidate against production; poll getModelComparison. */
+  async compareModel(
+    modelKey: string,
+    body: {
+      candidate: string;
+      baseline?: string;
+      datasetUri?: string;
+      metric?: "mAP50-95" | "mAP50";
+      tolerance?: number;
+      imgsz?: number;
+    },
+  ): Promise<ModelComparison> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/models/${encodeURIComponent(modelKey)}/compare`,
+      { method: "POST", headers: this.headers(), body: JSON.stringify(body) },
+    );
+    if (!res.ok) throw new Error(`compareModel ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async getModelComparison(modelKey: string, compareId: string): Promise<ModelComparison> {
+    const res = await fetch(
+      `${this.registryBaseUrl}/v1/models/${encodeURIComponent(modelKey)}/compare/${encodeURIComponent(compareId)}`,
+      { headers: { "X-API-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`getModelComparison ${res.status}: ${await res.text()}`);
     return res.json();
   }
 

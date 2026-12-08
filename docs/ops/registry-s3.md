@@ -37,6 +37,24 @@ docker compose -f deploy/docker-compose.yml \
 | `TRAIN_DEVICE` | `0` | Ultralytics device id / `cuda:0` |
 | `TRAIN_REQUIRE_ENGINE` | `true` | `/ready` 503 if ultralytics missing |
 | `TRAIN_AUTO_REGISTER` | `true` | Writes weights into the store |
+| `TRAIN_MAX_ATTEMPTS` | `3` | Total attempts per job. A failed run is retried; config errors (missing dataset, bad yaml) are not (ADR-023) |
+| `TRAIN_RETRY_BACKOFF_SECONDS` | `30` | Wait before a retry, doubled each time, capped at 300 s |
+| `TRAIN_AUTO_RESUME` | `true` | At startup, re-queue jobs a stopped registry left queued or running; `false` marks them failed |
+
+A retry, a restart recovery, and `POST /v1/train/jobs/{jobId}/resume` (failed or cancelled jobs)
+all continue from the job's `TRAIN_WORK_DIR/jobs/{jobId}/runs/{jobId}/weights/last.pt` when
+Ultralytics wrote one. The job shows `attempts`, `maxAttempts`, and `resumedFrom`.
+
+### Offline compare and the promote gate (ADR-024)
+
+`POST /v1/models/{key}/compare` with `{"candidate": "v2", "datasetUri": "...", "metric": "mAP50-95", "tolerance": 0.01}`
+scores the candidate and the production version (or `baseline`) with `YOLO.val` on the same data
+(`TRAIN_DEVICE`), in the background. Poll `GET /v1/models/{key}/compare/{compareId}`. The stub
+backend reads `mAP50-95` / `mAP50` from each version's stored metrics and marks the result `synthetic`.
+
+| Var | Value | Notes |
+|---|---|---|
+| `REGISTRY_PROMOTE_GATE` | `off` | `compare`: activate, deploy with activate, register with activate, and train auto-activate of a version other than production return 409 `promote_gated` until that version's latest comparison against the current production passed. The first version of a key and rollback are not gated |
 
 ### Dataset URIs
 

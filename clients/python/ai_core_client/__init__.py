@@ -304,6 +304,51 @@ class AiCoreClient:
             .json()
         )
 
+    def resume_train_job(self, job_id: str) -> dict[str, Any]:
+        """Re-queue a failed or cancelled job; it continues from its last.pt when one exists."""
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/train/jobs/{job_id}/resume")
+            .raise_for_status()
+            .json()
+        )
+
+    def compare_model(
+        self,
+        model_key: str,
+        candidate: str,
+        *,
+        baseline: str | None = None,
+        dataset_uri: str | None = None,
+        metric: str = "mAP50-95",
+        tolerance: float = 0.0,
+        imgsz: int = 640,
+    ) -> dict[str, Any]:
+        """Queue an offline comparison of candidate vs production (ADR-024). Poll get_model_comparison."""
+        body: dict[str, Any] = {"candidate": candidate, "metric": metric, "tolerance": tolerance, "imgsz": imgsz}
+        if baseline:
+            body["baseline"] = baseline
+        if dataset_uri:
+            body["datasetUri"] = dataset_uri
+        return (
+            self._client.post(f"{self.registry_base_url}/v1/models/{model_key}/compare", json=body)
+            .raise_for_status()
+            .json()
+        )
+
+    def get_model_comparison(self, model_key: str, compare_id: str) -> dict[str, Any]:
+        return (
+            self._client.get(f"{self.registry_base_url}/v1/models/{model_key}/compare/{compare_id}")
+            .raise_for_status()
+            .json()
+        )
+
+    def list_model_comparisons(self, model_key: str) -> dict[str, Any]:
+        return (
+            self._client.get(f"{self.registry_base_url}/v1/models/{model_key}/compare")
+            .raise_for_status()
+            .json()
+        )
+
     def rollback_model(self, model_key: str, version: str | None = None) -> dict[str, Any]:
         body = {"version": version} if version else None
         return (

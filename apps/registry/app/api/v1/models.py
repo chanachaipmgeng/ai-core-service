@@ -12,6 +12,9 @@ from fastapi.responses import Response
 from app.core.auth import error_body, require_api_key
 from app.core.settings import get_settings
 from app.schemas.registry import (
+    ModelComparison,
+    ModelComparisonList,
+    ModelCompareRequest,
     ModelDeployRequest,
     ModelDeployResponse,
     ModelDetailResponse,
@@ -28,6 +31,7 @@ from app.services.registry.metadata import (
     normalize_task,
 )
 from app.services.registry.store import get_store
+from app.services.registry.compare import get_compare_store, promote_block
 
 router = APIRouter(prefix="/v1/models", tags=["models"], dependencies=[Depends(require_api_key)])
 
@@ -133,6 +137,8 @@ async def register_model(
 
         if not model_key or not version:
             raise ValueError("modelKey and version are required")
+        if activate_flag:
+            _require_promote_allowed(model_key, version, request)
 
         entry = get_store().register(
             model_key=model_key,
@@ -156,6 +162,68 @@ async def register_model(
         ) from exc
 
 
+def _require_promote_allowed(model_key: str, version: str, request: Request) -> None:
+    """409 when REGISTRY_PROMOTE_GATE=compare and no passing comparison covers this promote."""
+    message = promote_block(model_key, version)
+    if message:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=error_body("promote_gated", message, 409, _request_id(request)),
+        )
+
+
+@router.post(
+    "/{model_key}/compare",
+    response_model=ModelComparison,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def start_compare(model_key: str, body: ModelCompareRequest, request: Request) -> ModelComparison:
+    """Score candidate and baseline (default: production) on the same data. Poll the result."""
+    rid = _request_id(request)
+    detail = get_store().get_model(model_key)
+    if detail is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=error_body("not_found", f"Unknown modelKey: {model_key}", 404, rid),
+        )
+    baseline = (body.baseline or detail.currentVersion or "").strip()
+    candidate = body.candidate.strip()
+    if not baseline:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("bad_request", "No baseline: the model has no production version", 400, rid),
+        )
+    known = {v.version for v in detail.versions}
+    for name in (candidate, baseline):
+        if name not in known:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error_body("not_found", f"Unknown model/version: {model_key}@{name}", 404, rid),
+            )
+    if candidate == baseline:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_body("bad_request", "candidate and baseline are the same version", 400, rid),
+        )
+    return get_compare_store().create(model_key, baseline, body.model_copy(update={"candidate": candidate}))
+
+
+@router.get("/{model_key}/compare", response_model=ModelComparisonList)
+async def list_compares(model_key: str) -> ModelComparisonList:
+    return ModelComparisonList(items=get_compare_store().list(model_key))
+
+
+@router.get("/{model_key}/compare/{compare_id}", response_model=ModelComparison)
+async def get_compare(model_key: str, compare_id: str, request: Request) -> ModelComparison:
+    row = get_compare_store().get(model_key, compare_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=error_body("not_found", f"Unknown compareId: {compare_id}", 404, _request_id(request)),
+        )
+    return row
+
+
 @router.get("/{model_key}", response_model=ModelDetailResponse)
 async def get_model(model_key: str, request: Request) -> ModelDetailResponse:
     detail = get_store().get_model(model_key)
@@ -172,6 +240,7 @@ async def get_model(model_key: str, request: Request) -> ModelDetailResponse:
     response_model=ModelVersionEntry,
 )
 async def activate_version(model_key: str, version: str, request: Request) -> ModelVersionEntry:
+    _require_promote_allowed(model_key, version, request)
     entry = get_store().activate(model_key, version)
     if entry is None:
         raise HTTPException(
@@ -220,6 +289,7 @@ async def deploy_model(model_key: str, request: Request) -> ModelDeployResponse:
         )
 
     if body.activate:
+        _require_promote_allowed(model_key, version, request)
         entry = store.activate(model_key, version)
         if entry is None:
             raise HTTPException(

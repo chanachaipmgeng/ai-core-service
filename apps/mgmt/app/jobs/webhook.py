@@ -12,6 +12,11 @@ become a way to reach its own network:
 The URL is checked when the job is submitted (literal IPs and ``localhost``) and
 again right before delivery (DNS resolved). Redirects are never followed.
 
+DNS rebinding: delivery resolves the host once, checks every answer, and then
+connects to one of those checked addresses. The request keeps the original
+``Host`` header, and HTTPS keeps the original name for SNI and certificate
+checks. A second lookup that could return a private address never happens.
+
 When ``JOB_WEBHOOK_SECRET`` is set, each delivery is signed:
 ``X-AI-Core-Signature: sha256=HMAC_SHA256(secret, "{timestamp}.{body}")`` with
 ``X-AI-Core-Timestamp`` in unix seconds. Receivers should reject stale timestamps.
@@ -108,26 +113,42 @@ async def resolve_public(host: str, port: int) -> list[str]:
     return addresses
 
 
-async def check_webhook_target(url: str, settings: Settings) -> None:
-    """Full check before delivery: static rules, then DNS."""
+def _port(url: str) -> int:
+    parts = urlsplit(url)
+    return parts.port or (443 if parts.scheme == "https" else 80)
+
+
+async def check_webhook_target(url: str, settings: Settings) -> list[str]:
+    """Full check before delivery: static rules, then DNS.
+
+    Returns the checked addresses to connect to, or ``[]`` when
+    ``JOB_WEBHOOK_ALLOW_PRIVATE`` is on (the URL is then used as given).
+    """
     host = check_webhook_url(url, settings)
     if settings.job_webhook_allow_private:
-        return
-    parts = urlsplit(url)
-    port = parts.port or (443 if parts.scheme == "https" else 80)
-    await resolve_public(host, port)
+        return []
+    return await resolve_public(host, _port(url))
 
+
+def pinned_request(url: str, address: str) -> tuple[httpx.URL, dict[str, str], dict[str, str]]:
+    """The URL rewritten to ``address``, plus the Host header and TLS extensions to keep the name."""
+    original = httpx.URL(url)
+    host_header = original.host if original.port is None else f"{original.host}:{original.port}"
+    extensions = {"sni_hostname": original.host} if original.scheme == "https" else {}
+    return original.copy_with(host=address), {"Host": host_header}, extensions
 
 def sign_body(secret: str, timestamp: str, body: bytes) -> str:
     mac = hmac.new(secret.encode("utf-8"), timestamp.encode("ascii") + b"." + body, hashlib.sha256)
     return "sha256=" + mac.hexdigest()
 
 
-async def deliver_webhook(job: Job, *, timeout: float = 3.0) -> None:
+async def deliver_webhook(
+    job: Job, *, timeout: float = 3.0, transport: httpx.AsyncBaseTransport | None = None
+) -> None:
     if not job.webhook_url:
         return
     settings = get_settings()
-    await check_webhook_target(job.webhook_url, settings)
+    addresses = await check_webhook_target(job.webhook_url, settings)
     body = json.dumps(job.to_public(), separators=(",", ":"), default=str).encode("utf-8")
     headers = {"Content-Type": "application/json", "User-Agent": "ai-core-webhook/1"}
     secret = settings.job_webhook_secret.strip()
@@ -135,7 +156,32 @@ async def deliver_webhook(job: Job, *, timeout: float = 3.0) -> None:
         timestamp = str(int(time.time()))
         headers["X-AI-Core-Timestamp"] = timestamp
         headers["X-AI-Core-Signature"] = sign_body(secret, timestamp, body)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-        response = await client.post(job.webhook_url, content=body, headers=headers)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=transport) as client:
+        if not addresses:
+            response = await client.post(job.webhook_url, content=body, headers=headers)
+        else:
+            response = await _post_pinned(client, job.webhook_url, addresses, body, headers)
         response.raise_for_status()
     logger.info("webhook delivered job_id=%s project_id=%s", job.job_id, job.project_id)
+
+
+async def _post_pinned(
+    client: httpx.AsyncClient,
+    url: str,
+    addresses: list[str],
+    body: bytes,
+    headers: dict[str, str],
+) -> httpx.Response:
+    """POST to each checked address in turn until one accepts a connection."""
+    last_error: httpx.ConnectError | None = None
+    for address in addresses:
+        target, host_header, extensions = pinned_request(url, address)
+        request = client.build_request(
+            "POST", target, content=body, headers={**headers, **host_header}, extensions=extensions
+        )
+        try:
+            return await client.send(request)
+        except httpx.ConnectError as exc:
+            last_error = exc
+    assert last_error is not None
+    raise last_error

@@ -76,7 +76,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: apps/console/package-lock.json
-      - run: pip install -r requirements.txt redis==5.2.1 schemathesis==4.1.4
+      # hypothesis 6.172 removed conjecture.utils.many, which schemathesis 4.1.4 calls.
+      - run: pip install -r requirements.txt redis==5.2.1 schemathesis==4.1.4 "hypothesis<6.172"
       - run: npm ci --no-fund --no-audit
         working-directory: apps/console
       - name: All suites (shared-module drift check, five Python apps, console unit tests)

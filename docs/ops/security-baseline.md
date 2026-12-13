@@ -112,6 +112,9 @@ read a body. Also set a matching limit at the ingress (for nginx, `client_max_bo
 - refused: private, loopback, link-local (including `169.254.169.254`), multicast, reserved,
   unspecified, IPv4-mapped forms of those, and `localhost`
 - checked at submit (literal addresses) and again before delivery (after DNS)
+- delivery connects to an address from that checked DNS answer, never to a second lookup
+  (DNS rebinding). The request keeps the original `Host` header; HTTPS keeps the original name
+  for SNI and certificate checks. If one answer is refused, the next checked one is tried
 - `JOB_WEBHOOK_ALLOWED_HOSTS=hooks.example.com` limits hosts to that name and its subdomains
 - `JOB_WEBHOOK_SECRET` signs each delivery:
 
@@ -122,8 +125,9 @@ X-AI-Core-Signature: sha256=HMAC_SHA256(secret, "1700000000." + raw_body)
 
 Receivers recompute the HMAC over the raw body and reject timestamps older than a few minutes.
 
-Remaining gap: DNS can change between the check and the connect (rebinding). For full
-protection, send webhook egress through a forward proxy that enforces the same rules.
+Pinned delivery connects directly and ignores `HTTPS_PROXY` / `HTTP_PROXY` (a proxy tunnel
+would do TLS against the IP instead of the original name). An egress firewall that blocks
+private ranges is still a good second layer.
 
 ## CORS
 
@@ -170,4 +174,4 @@ done
 
 ## Not covered yet
 
-- Webhook DNS rebinding (see Webhooks): needs an egress proxy.
+No known gaps. Report new ones here.

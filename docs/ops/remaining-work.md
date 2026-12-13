@@ -1,13 +1,13 @@
 # งานที่เหลือ / Remaining work
 
-ตรวจกับโค้ดบน `main` (OpenAPI 0.15.0, 2026-12-02) รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี หรือยังไม่ได้ทดสอบบนเครื่องจริง  
-Checked against the code on `main` (OpenAPI 0.15.0, 2026-12-02). The items below are what the code still lacks, or what has not run on real hardware yet.
+ตรวจกับโค้ดบน `main` (OpenAPI 0.16.0, 2026-12-13) รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี หรือยังไม่ได้ทดสอบบนเครื่องจริง  
+Checked against the code on `main` (OpenAPI 0.16.0, 2026-12-13). The items below are what the code still lacks, or what has not run on real hardware yet.
 
 ภาพของระบบที่รันอยู่: [`docs/system.md`](../system.md)  
 What is running now: [`docs/system.md`](../system.md).
 
-ลำดับ: ข้อ 1 ต้องตัดสินใจขอบเขตก่อน ข้อ 2–3 ต้องมี Kubernetes cluster ข้อ 4–7 ต้องมีเครื่อง NVIDIA  
-Order: item 1 needs a scope decision first. Items 2–3 need a Kubernetes cluster. Items 4–7 need an NVIDIA machine.
+ลำดับ: ข้อ 1 ต้องตัดสินใจขอบเขตก่อน ข้อ 2–3 ต้องมี Kubernetes cluster ข้อ 4–7 ต้องมีเครื่อง NVIDIA (ข้อ 7 ฝั่ง vision เสร็จแล้ว)  
+Order: item 1 needs a scope decision first. Items 2–3 need a Kubernetes cluster. Items 4–7 need an NVIDIA machine (the vision part of item 7 is done).
 
 ## สิ่งที่มีบน main แล้ว / Already on main
 
@@ -19,6 +19,8 @@ Order: item 1 needs a scope decision first. Items 2–3 need a Kubernetes cluste
 - RAG ที่อยู่รอดหลังรีสตาร์ท (`fs` หรือ `postgres`) และ pgvector แบบเลือกเปิด (`RAG_VECTOR_BACKEND=pgvector`, ADR-022)
 - ทางไปกลับตัวแก้ป้ายภายนอก: `GET /v1/datasets/{id}/export`, `POST /v1/datasets/{id}/import` (ADR-019)
 - งานข้ามโปรเจกต์: `POST /v1/mgmt/copy` คัดลอก media และเอกสาร RAG (ADR-020)
+- Dynamic batching ของ vision detect (`VISION_MAX_BATCH`, `VISION_BATCH_WINDOW_MS`, ข้อ 7)
+- งาน train ที่ล้ม: retry, กู้คืนหลังรีสตาร์ท, ต่อจาก `last.pt` (ADR-023) และเทียบผู้สมัครกับ production แบบออฟไลน์พร้อม promote gate (ADR-024)
 - ชื่อตัดไป GPU ที่รอค่าอยู่แล้ว: `TRITON_URL`, `VLLM_URL`, `TGI_URL`, `LLM_MODEL_ID`
 
 **ความปลอดภัย / Security** — [`security-baseline.md`](security-baseline.md)
@@ -34,6 +36,7 @@ Order: item 1 needs a scope decision first. Items 2–3 need a Kubernetes cluste
 - Redis rate control แบบ atomic (Lua) และ in-flight เป็น lease ที่หมดอายุเอง
 - งาน: retry แบบ backoff, dead letter, `Idempotency-Key`, ดึง job กลับเมื่อ Redis worker ตาย (lease)
 - Helm chart พร้อม HPA, PDB, NetworkPolicy ([`kubernetes.md`](kubernetes.md))
+- เครือข่ายร่วม `ai-core-net` สำหรับหลายโปรเจกต์ พร้อม `scripts/onboard-project.ps1`, `scripts/e2e-integration.ps1` ([`multi-project-integration.md`](multi-project-integration.md))
 
 **ติดตามระบบและคุณภาพ / Observability and quality**
 
@@ -122,9 +125,9 @@ GPU worker ส่ง `POST /v1/mgmt/gpu/report` แล้ว `/metrics` จะ�
 
 ### 5. ทดลอง oneshot บนเครื่อง NVIDIA / NVIDIA oneshot smoke
 
-**ทำอะไร / What to build.** รันสูตรใน [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) บนเครื่องที่มี `nvidia-smi` แล้วเช็คคำสั่ง `curl` ในหัวข้อ Verify ของไฟล์นั้น CI ห้ามใช้ CUDA และไม่มีสคริปต์ smoke ใน `scripts/`
+**ทำอะไร / What to build.** รันสูตรใน [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) บนเครื่องที่มี `nvidia-smi` แล้วเช็คคำสั่ง `curl` ในหัวข้อ Verify ของไฟล์นั้น CI ห้ามใช้ CUDA และไม่มีสคริปต์ smoke ใน `scripts/` (`scripts/dev-stack.ps1 -Gpu` แค่เพิ่ม overlay CUDA ไม่ได้ตรวจอะไร)
 
-Run the recipe in [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) on a host where `nvidia-smi` works, then run the `curl` checks in its Verify section. CI must not use CUDA, and there is no smoke script under `scripts/`.
+Run the recipe in [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) on a host where `nvidia-smi` works, then run the `curl` checks in its Verify section. CI must not use CUDA, and there is no smoke script under `scripts/` (`scripts/dev-stack.ps1 -Gpu` adds the CUDA overlays but checks nothing).
 
 **ตรวจเพิ่ม / Also check.** อิมเมจ GPU ทั้งสาม (`Dockerfile.*.gpu`) ยังไม่เคย build หลังย้ายโค้ดที่ใช้ร่วมกันไป `libs/ai_core_common` (เพิ่ม `COPY libs` และ `PYTHONPATH` แล้วแต่ยังไม่ได้ build) ให้ build และเช็คว่า `/ready`, `X-Request-Id` และ `/metrics` ทำงาน  
 The three GPU images have not been built since shared code moved to `libs/ai_core_common` (the `COPY libs` and `PYTHONPATH` lines are in, but untested). Build them and check `/ready`, `X-Request-Id`, and `/metrics`.
@@ -141,13 +144,17 @@ A real client in place of the stubs. Set `live` true only when `TRITON_URL` answ
 
 ### 7. Dynamic batching / การรวมเฟรมเป็นแบตช์
 
-**ทำอะไร / What to build.** รวมเฟรมที่รอในคิวเป็นการฟอร์เวิร์ดครั้งเดียวบน GPU คิววันนี้เป็น FIFO หนึ่งงานต่อเวิร์กเกอร์ `POST /v1/vision/detect/batch` เป็นรายการรูปในคำขอ HTTP ไม่ใช่การรวมคำขอที่มาพร้อมกัน หลังข้อ 6 ให้แบตช์ของ Triton ใช้คอนฟิกโมเดลบนเซิร์ฟเวอร์นั้น
+**เสร็จแล้วฝั่ง vision / Done for vision** (2026-12-04). `POST /v1/vision/detect` แบบเฟรมเดียวที่มาพร้อมกัน และใช้โมเดลกับพารามิเตอร์เดียวกัน จะถูกรวมเป็นการฟอร์เวิร์ดครั้งเดียว ค่าเริ่ม `VISION_MAX_BATCH=1` (ปิด) overlay GPU ตั้งไว้ 8
 
-Group queued frames into one GPU forward. Today's queues are FIFO, one job per worker. `POST /v1/vision/detect/batch` is a list of images on one HTTP call, not a merge of concurrent calls. After item 6, Triton dynamic batching belongs in that server's model config.
+Concurrent single-frame `POST /v1/vision/detect` calls that share model and predict parameters, queued within `VISION_BATCH_WINDOW_MS`, share one forward of at most `VISION_MAX_BATCH` frames. Default `1` (off). `deploy/docker-compose.vision.gpu.yml` sets 8. Code: `run_vision_detect_batched` in `apps/vision/app/services/vision/queue.py`. Tests: `apps/vision/tests/test_vision_batching.py`.
 
-**ที่ไหน / Where.** `apps/vision/app/services/vision/queue.py`, `apps/face/app/services/face/queue.py`, `detect_batch` ใน `apps/vision/app/services/vision/ultralytics_engine.py`. ไม่มีไฟล์คอนฟิกแบตช์ของ Triton ใน repo
+**ที่เหลือ / Still open.**
 
-**ค่าที่รออยู่ / Config already waiting.** `VISION_GPU_WORKERS`, `VISION_GPU_QUEUE_SIZE` (ค่าเริ่ม 64), `FACE_GPU_WORKERS`, `FACE_GPU_QUEUE_SIZE` (ค่าเริ่ม 64). ไม่มีตัวแปร `MAX_BATCH`
+- Face: `apps/face/app/services/face/queue.py` ยังเป็น FIFO หนึ่งงานต่อเวิร์กเกอร์ ไม่มี `FACE_MAX_BATCH` / the face queue is still FIFO, one job per worker, with no batch setting.
+- Triton: หลังข้อ 6 ให้แบตช์ของ Triton ใช้คอนฟิกโมเดลบนเซิร์ฟเวอร์นั้น ไม่มีไฟล์ `config.pbtxt` ใน repo / after item 6, Triton dynamic batching belongs in that server's model config. There is no `config.pbtxt` in this repo.
+- ไม่มีผลวัดบน GPU ใน repo ว่าค่า 8 กับหน้าต่าง 5 ms เหมาะไหม (`scripts/load/bff.js` ไม่ยิง vision) / no GPU measurement in the repo for 8 frames and a 5 ms window. Worth doing with item 5.
+
+**ค่าที่รออยู่ / Config already waiting.** `VISION_MAX_BATCH`, `VISION_BATCH_WINDOW_MS` (ค่าเริ่ม 5), `VISION_GPU_WORKERS`, `VISION_GPU_QUEUE_SIZE` (ค่าเริ่ม 64), `FACE_GPU_WORKERS`, `FACE_GPU_QUEUE_SIZE` (ค่าเริ่ม 64)
 
 ---
 

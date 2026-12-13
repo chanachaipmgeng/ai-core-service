@@ -1,27 +1,50 @@
 # งานที่เหลือ / Remaining work
 
-สำหรับเครื่องโลคัล `d:\Project\AI\ai-core-service` หลังดึง `main` ล่าสุด  
-For local work on `d:\Project\AI\ai-core-service` after pulling latest `main`.
-
-ตรวจกับโค้ดบน `main` (OpenAPI 0.14.0). รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี  
-Checked against the code on `main` (OpenAPI 0.14.0). The items below are what the code still lacks.
+ตรวจกับโค้ดบน `main` (OpenAPI 0.16.0, 2026-12-13) รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี หรือยังไม่ได้ทดสอบบนเครื่องจริง  
+Checked against the code on `main` (OpenAPI 0.16.0, 2026-12-13). The items below are what the code still lacks, or what has not run on real hardware yet.
 
 ภาพของระบบที่รันอยู่: [`docs/system.md`](../system.md)  
 What is running now: [`docs/system.md`](../system.md).
 
-ลำดับ: ข้อ 1–3 ทำบน CPU ได้ ข้อ 4–7 ต้องมีเครื่อง NVIDIA  
-Order: items 1–3 run on CPU. Items 4–7 need an NVIDIA machine.
+ลำดับ: ข้อ 1 ต้องตัดสินใจขอบเขตก่อน ข้อ 2–3 ต้องมี Kubernetes cluster ข้อ 4–7 ต้องมีเครื่อง NVIDIA (ข้อ 7 ฝั่ง vision เสร็จแล้ว)  
+Order: item 1 needs a scope decision first. Items 2–3 need a Kubernetes cluster. Items 4–7 need an NVIDIA machine (the vision part of item 7 is done).
 
 ## สิ่งที่มีบน main แล้ว / Already on main
 
 อย่าสร้างซ้ำ / Do not rebuild these:
 
+**บริการ / Services**
+
 - Image OCR (PNG/JPEG, RapidOCR) และ scanned PDF (`pypdfium2` แล้ว RapidOCR)
-- RAG ที่อยู่รอดหลังรีสตาร์ท เมื่อ `OPS_STORE_BACKEND` เป็น `fs` หรือ `postgres` (`rag_documents`, `rag_chunks`, embedding เป็น JSON)
-- หน้าจอ console: Jobs, OCR, RAG, Streams, Guardrails, Adapters
+- RAG ที่อยู่รอดหลังรีสตาร์ท (`fs` หรือ `postgres`) และ pgvector แบบเลือกเปิด (`RAG_VECTOR_BACKEND=pgvector`, ADR-022)
+- ทางไปกลับตัวแก้ป้ายภายนอก: `GET /v1/datasets/{id}/export`, `POST /v1/datasets/{id}/import` (ADR-019)
+- งานข้ามโปรเจกต์: `POST /v1/mgmt/copy` คัดลอก media และเอกสาร RAG (ADR-020)
+- Dynamic batching ของ vision detect (`VISION_MAX_BATCH`, `VISION_BATCH_WINDOW_MS`, ข้อ 7)
+- งาน train ที่ล้ม: retry, กู้คืนหลังรีสตาร์ท, ต่อจาก `last.pt` (ADR-023) และเทียบผู้สมัครกับ production แบบออฟไลน์พร้อม promote gate (ADR-024)
 - ชื่อตัดไป GPU ที่รอค่าอยู่แล้ว: `TRITON_URL`, `VLLM_URL`, `TGI_URL`, `LLM_MODEL_ID`
-- ทางไปกลับตัวแก้ป้ายภายนอก (ข้อ 1): `GET /v1/datasets/{id}/export`, `POST /v1/datasets/{id}/import`, `datasetUri` เดิม (ADR-019) / annotate round trip, same `datasetUri`
-- งานข้ามโปรเจกต์ (ข้อ 2): `POST /v1/mgmt/copy` คัดลอก media และเอกสาร RAG ด้วยกุญแจบริการ (ADR-020) / cross-project copy of media and RAG documents
+
+**ความปลอดภัย / Security** — [`security-baseline.md`](security-baseline.md)
+
+- `APP_ENV=production` ไม่ยอมสตาร์ทถ้าใช้กุญแจ dev, กุญแจสั้น, CORS `*`, `PROXY_API_KEY` ว่างหรือซ้ำกับกุญแจลูกค้า, รหัส Postgres ค่าเริ่ม
+- ค่า token คิดฝั่ง server (`TOKEN_COST_RULES`), จำกัดขนาด body (`CORE_MAX_BODY_BYTES`), webhook ห้ามยิงเข้าเครือข่ายภายใน และเซ็นด้วย HMAC
+- ทุกอิมเมจรันเป็น non-root, console ไม่ฝังกุญแจ (ADR-017)
+
+**ขยายระบบ / Scale-out**
+
+- Migration แบบมีเวอร์ชัน (ADR-018), stream และ guardrail eval อยู่ใน ops store (ADR-021) จึงรัน BFF หลาย replica ได้
+- Postgres connection pool ต่อโปรเซส (`OPS_DB_POOL_*`), หลาย worker ต่อ pod (`WEB_CONCURRENCY`)
+- Redis rate control แบบ atomic (Lua) และ in-flight เป็น lease ที่หมดอายุเอง
+- งาน: retry แบบ backoff, dead letter, `Idempotency-Key`, ดึง job กลับเมื่อ Redis worker ตาย (lease)
+- Helm chart พร้อม HPA, PDB, NetworkPolicy ([`kubernetes.md`](kubernetes.md))
+- เครือข่ายร่วม `ai-core-net` สำหรับหลายโปรเจกต์ พร้อม `scripts/onboard-project.ps1`, `scripts/e2e-integration.ps1` ([`multi-project-integration.md`](multi-project-integration.md))
+
+**ติดตามระบบและคุณภาพ / Observability and quality**
+
+- `X-Request-Id`, JSON log, `/metrics` (HTTP, คิว, ผลงาน, GPU), OpenTelemetry traces เมื่อตั้ง `OTEL_EXPORTER_OTLP_ENDPOINT` ([`observability.md`](observability.md))
+- CI: lint, เทสต์ทุก suite บน Postgres + Redis, contract test ทุก process (schemathesis), pip-audit/npm audit, build อิมเมจ CPU, Helm
+- Load test และ SLO: `scripts/load/bff.js`, [`slo.md`](slo.md) (~250 req/s ต่อโปรเซส BFF)
+- โค้ดที่ใช้ร่วมกันอยู่ที่ `libs/ai_core_common` ไฟล์เดียว
+- หน้า Jobs, Python client และ TypeScript client รองรับ retry, dead letter, `Idempotency-Key`
 
 ## ไม่อยู่ในแผนนี้ / Not in this plan
 
@@ -32,34 +55,46 @@ Order: items 1–3 run on CPU. Items 4–7 need an NVIDIA machine.
 - ROI และ PPE
 - tenant RBAC / SSO
 
-การลงทะเบียนสตรีมยังเป็น `ingest=false` จนกว่าข้อ 3 จะเสร็จ การเปิด URL ไม่ใช่การเพิ่มระบบกล้องหรือโซน ROI  
-Stream registration stays `ingest=false` until item 3. Opening a URL is not a camera registry or an ROI zone.
+---
+
+## ต้องตัดสินใจก่อน / Needs a decision first
+
+### 1. รับสตรีม RTSP, WebRTC, และ CCTV จริง / Live RTSP, WebRTC, and CCTV ingest
+
+**สถานะ / Status.** ยังไม่เริ่ม และ**ขัดกับกฎใน `AGENTS.md`** ที่ว่า "Stream does not ingest CCTV" ต้องแก้กฎนั้นก่อนถ้าจะทำ  
+Not started, and it **conflicts with the `AGENTS.md` rule** "Stream does not ingest CCTV". That rule has to change first.
+
+**ต้องตัดสินใจ / Decide**
+
+- รันที่ไหน: ใน BFF, Redis worker, หรือโปรเซสใหม่ (`apps/stream`) — การเปิดสตรีมค้างไว้นานไม่ควรอยู่ใน BFF ที่รับ HTTP / where it runs: BFF, the Redis worker, or a new process; long-lived stream readers should not sit in the HTTP door
+- ดึงเฟรมถี่แค่ไหนและส่งต่อไปที่ใด (vision detect, face detect, STT) / frame or audio sampling rate and where frames go
+- ใช้ ffmpeg / PyAV หรือไม่ (เพิ่มขนาดอิมเมจ) / ffmpeg or PyAV (image size)
+- ความเป็นส่วนตัว: เก็บเฟรมหรือไม่ เก็บนานเท่าไร / privacy: whether frames are stored, and for how long
+
+**ทำอะไร / What to build.** เปิด URL ที่ลงทะเบียนไว้ แล้วดึงเฟรมหรือเสียงเข้าคิวงานของโปรเจกต์นั้น ตั้ง `ingest=true` เฉพาะเมื่อไบต์ไหลจริง ไม่ใช่ตัวแปลงไฟล์วิดีโอ และไม่ใช่ทะเบียนกล้องหรือโซน ROI  
+Open the registered URL and pull frames or audio into that project's jobs. Set `ingest=true` only when bytes actually flow. Not a file transcoder, not a camera registry, not ROI zones.
+
+**ที่ไหน / Where.** `apps/mgmt/app/services/stream.py` (ลงทะเบียนอย่างเดียว เก็บใน ops store ตาม ADR-021), `apps/mgmt/app/api/v1/stream.py`, `apps/mgmt/app/jobs/executor.py` (สาขา `stream` และงาน `video` ที่ยังเป็นสถานะอย่างเดียว), `apps/console/src/panels/StreamsPanel.tsx`
 
 ---
 
-## เริ่มได้โดยไม่ใช้ GPU / Start without a GPU
+## ต้องใช้ Kubernetes cluster / Needs a Kubernetes cluster
 
-### 1. ตัวแก้ป้ายภายนอก / External annotate editor
+sandbox ที่ใช้พัฒนารัน pod ไม่ได้ จึงตรวจ chart ได้แค่ dry run บน API server และรันอิมเมจด้วย env เดียวกันใน Docker  
+The development sandbox could not run pods, so the chart was only checked with a server-side dry run and by running the images with the same env in Docker.
 
-**เสร็จแล้ว / Done** (ADR-019). ส่งออก zip ของชุดข้อมูลที่ stage แล้ว ติดป้ายใน CVAT หรือ Label Studio แล้วนำ zip กลับมาเป็น `datasetUri` เดิม หน้า Train มีการ์ด "Annotate round trip"
+### 2. ตรวจ NetworkPolicy บน cluster จริง / Check NetworkPolicy on a real cluster
 
-Export a staged dataset as a zip, label it in CVAT or Label Studio, and import the zip back under the same `datasetUri`. The Train page has an "Annotate round trip" card. Not done: pushing to the editor's API directly (needs editor credentials and per-editor format mapping).
+ติดตั้ง `deploy/helm/ai-core` บน cluster ที่ CNI บังคับ NetworkPolicy (Calico, Cilium) แล้วรันคำสั่งตรวจในหัวข้อ Verified ของ [`kubernetes.md`](kubernetes.md): pod อื่นต้องเรียก gateway/face/vision/registry ไม่ได้ BFF และ worker ต้องเรียกได้ Prometheus ต้อง scrape `/metrics` ได้เมื่อตั้ง `networkPolicy.metricsFrom`  
+Install the chart on a cluster whose CNI enforces NetworkPolicy, then run the check in the Verified section of `kubernetes.md`: other pods must not reach the upstreams, the BFF and worker must, and Prometheus must scrape `/metrics` when `networkPolicy.metricsFrom` is set.
 
-### 2. งานข้ามโปรเจกต์ / Cross-project workflows
+### 3. Load test บน staging ที่เปิด HPA / Load test on staging with the HPA on
 
-**เสร็จแล้ว / Done** (ADR-020). `POST /v1/mgmt/copy` ด้วยกุญแจบริการ คัดลอกแถว media (ชี้ sha256 เดิม) หรือเอกสาร RAG ไปอีก `project_id` กุญแจของโปรเจกต์ยังเห็นเฉพาะของตัวเอง หน้า Datasets และ RAG มีปุ่ม "Copy to…"
+รัน `scripts/load/bff.js` (ดู [`slo.md`](slo.md)) กับ staging ที่ใช้ Postgres และ Redis จริง บันทึกจำนวน replica เทียบ throughput และยืนยันว่า HPA ขยายก่อนที่ p95 จะเกินเป้า  
+Run `scripts/load/bff.js` against staging with real Postgres and Redis. Record replicas against throughput, and confirm the HPA scales out before p95 crosses the targets.
 
-`POST /v1/mgmt/copy` with the service key copies media rows (same sha256 blob) or RAG documents into another `project_id`. A project key still sees only its own rows. Not copied: `datasetUri`, because a staged dataset is not owned by a project (ADR-019).
-
-### 3. รับสตรีม RTSP, WebRTC, และ CCTV จริง / Live RTSP, WebRTC, and CCTV ingest
-
-**ทำอะไร / What to build.** เปิด URL ที่ลงทะเบียนไว้ แล้วดึงเฟรมหรือเสียงเข้าคิวงานของโปรเจกต์นั้น ตั้ง `ingest=true` เฉพาะเมื่อไบต์ไหลจริง งานชนิด `video` วันนี้ก็เป็นสถานะอย่างเดียว (`executor=stub`) — งานนี้คือการเปิดสตรีม ไม่ใช่ตัวแปลงไฟล์วิดีโอใหม่ และไม่ใช่ทะเบียนกล้อง
-
-Open the registered URL and pull frames or audio into that project's job. Set `ingest=true` only when bytes actually flow. A `video` job is still status-only today. This item opens the stream. It is not a new file transcoder and not a camera registry.
-
-**ที่ไหน / Where.** `apps/mgmt/app/services/stream.py` (ลงทะเบียนอย่างเดียว, ที่เก็บอยู่ในโปรเซส), `apps/mgmt/app/api/v1/stream.py`, `apps/mgmt/app/jobs/executor.py` (สาขา `stream` และข้อความ `video`), `apps/console/src/panels/StreamsPanel.tsx`
-
-**ค่าที่รออยู่ / Config already waiting.** ไม่มี URL ของตัวรับสตรีม เส้นที่มีอยู่คือ `POST /v1/core/stream/sources` ด้วย `kind` เป็น `rtsp`, `webrtc`, หรือ `audio` และฟิลด์ `url`. สคีมที่รับแล้ว: RTSP `rtsp`/`rtsps`, WebRTC และ audio เป็น `http`/`https`. คิวคืองาน `JOB_QUEUE_BACKEND` เดิม
+ต้องเตรียม / Prepare: `max_connections` ของ Postgres ต้องพอสำหรับ `pods × workers × OPS_DB_POOL_MAX` + worker pods หรือวาง PgBouncer ไว้ข้างหน้า  
+Postgres `max_connections` must cover `pods × workers × OPS_DB_POOL_MAX` plus the worker pods, or put PgBouncer in front.
 
 ---
 
@@ -74,7 +109,7 @@ Items 4 and 5 use files already on main. Items 6 and 7 are code that needs the p
 
 This repo does not start those three processes, and the default images are mock/stub. On the NVIDIA machine, start the CUDA overlays that already exist, run Triton, vLLM, and TGI as separate processes outside this repo, then set the URLs on the BFF. Do not add a new server under `apps/`.
 
-**ที่ไหน / Where.** `deploy/docker-compose.face.gpu.yml`, `deploy/Dockerfile.face.gpu`, `deploy/docker-compose.vision.gpu.yml`, `deploy/Dockerfile.vision.gpu`, `deploy/docker-compose.registry.gpu.yml`, `deploy/Dockerfile.registry.gpu`. คู่มือย่อย: `docs/ops/face-gpu.md`, `docs/ops/vision-gpu.md`, `docs/ops/registry-s3.md`. ไม่มี service Triton/vLLM/TGI ใน `deploy/`
+**ที่ไหน / Where.** `deploy/docker-compose.face.gpu.yml`, `deploy/Dockerfile.face.gpu`, `deploy/docker-compose.vision.gpu.yml`, `deploy/Dockerfile.vision.gpu`, `deploy/docker-compose.registry.gpu.yml`, `deploy/Dockerfile.registry.gpu`. คู่มือย่อย: `docs/ops/face-gpu.md`, `docs/ops/vision-gpu.md`, `docs/ops/registry-s3.md`. ไม่มี service Triton/vLLM/TGI ใน `deploy/`. ใน Helm ใช้ `face.gpu`, `vision.gpu`, `registry.gpu` ([`kubernetes.md`](kubernetes.md))
 
 **ค่าที่รออยู่ / Config already waiting.**
 
@@ -85,34 +120,50 @@ This repo does not start those three processes, and the default images are mock/
 | Train CUDA | `TRAIN_BACKEND=ultralytics`, `TRAIN_DEVICE` |
 | ชี้ BFF ไปเซิร์ฟเวอร์ | `TRITON_URL`, `VLLM_URL`, `TGI_URL`, `LLM_MODEL_ID` |
 
-ถ้าตั้งทั้ง `VLLM_URL` และ `TGI_URL` ให้ตั้ง `LLM_SERVING_BACKEND=vllm` หรือ `tgi`. แชทยิงต่อเมื่อ URL นั้นตอบ `/health` หรือเส้น info. URL ว่างจะไม่ถูกเรียก
+ถ้าตั้งทั้ง `VLLM_URL` และ `TGI_URL` ให้ตั้ง `LLM_SERVING_BACKEND=vllm` หรือ `tgi`. แชทยิงต่อเมื่อ URL นั้นตอบ `/health` หรือเส้น info. URL ว่างจะไม่ถูกเรียก  
+GPU worker ส่ง `POST /v1/mgmt/gpu/report` แล้ว `/metrics` จะมี `ai_core_gpu_*` ให้ดู / A GPU worker that posts `/v1/mgmt/gpu/report` shows up as `ai_core_gpu_*` on `/metrics`.
 
 ### 5. ทดลอง oneshot บนเครื่อง NVIDIA / NVIDIA oneshot smoke
 
-**ทำอะไร / What to build.** ไม่มีสคริปต์ smoke ใน `scripts/` และ CI ห้ามใช้ CUDA งานคือรันสูตรใน [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) บนเครื่องที่มี `nvidia-smi` แล้วเช็คห้าคำสั่ง `curl` ในหัวข้อ Verify ของไฟล์นั้น Compose ชุดนั้นไม่สตาร์ท Triton, vLLM, หรือ TGI — smoke นี้พิสูจน์ gateway, face CUDA, vision CUDA, registry/MinIO, และ BFF
+**ทำอะไร / What to build.** รันสูตรใน [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) บนเครื่องที่มี `nvidia-smi` แล้วเช็คคำสั่ง `curl` ในหัวข้อ Verify ของไฟล์นั้น CI ห้ามใช้ CUDA และไม่มีสคริปต์ smoke ใน `scripts/` (`scripts/dev-stack.ps1 -Gpu` แค่เพิ่ม overlay CUDA ไม่ได้ตรวจอะไร)
 
-There is no smoke script under `scripts/`, and CI must not use CUDA. Run the recipe in [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) on a host where `nvidia-smi` works, then run the five `curl` checks in that file's Verify section. That compose file does not start Triton, vLLM, or TGI. This smoke proves gateway, face CUDA, vision CUDA, registry/MinIO, and the BFF.
+Run the recipe in [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) on a host where `nvidia-smi` works, then run the `curl` checks in its Verify section. CI must not use CUDA, and there is no smoke script under `scripts/` (`scripts/dev-stack.ps1 -Gpu` adds the CUDA overlays but checks nothing).
 
-**ที่ไหน / Where.** `docs/ops/oneshot-runtime.md` และไฟล์ compose ที่ไฟล์นั้นระบุ อย่าเพิ่ม CUDA ใน `scripts/test_all.sh`
+**ตรวจเพิ่ม / Also check.** อิมเมจ GPU ทั้งสาม (`Dockerfile.*.gpu`) ยังไม่เคย build หลังย้ายโค้ดที่ใช้ร่วมกันไป `libs/ai_core_common` (เพิ่ม `COPY libs` และ `PYTHONPATH` แล้วแต่ยังไม่ได้ build) ให้ build และเช็คว่า `/ready`, `X-Request-Id` และ `/metrics` ทำงาน  
+The three GPU images have not been built since shared code moved to `libs/ai_core_common` (the `COPY libs` and `PYTHONPATH` lines are in, but untested). Build them and check `/ready`, `X-Request-Id`, and `/metrics`.
 
-**ค่าที่รออยู่ / Config already waiting.** `CORE_API_KEYS`, `GOOGLE_API_KEY` (เกตเวย์จะ 503 ที่ LLM/STT/TTS ถ้าไม่มี), `REGISTRY_S3_*` (ค่าเริ่มของ MinIO ในเอกสาร), และสี่ชื่อ GPU ในข้อ 4 ถ้าจะชี้เซิร์ฟเวอร์เพิ่ม
+**ค่าที่รออยู่ / Config already waiting.** `CORE_API_KEYS`, `GOOGLE_API_KEY` (เกตเวย์จะ 503 ที่ LLM/STT/TTS ถ้าไม่มี), `REGISTRY_S3_*` (ค่าเริ่มของ MinIO ในเอกสาร), และสี่ชื่อ GPU ในข้อ 4
 
 ### 6. ให้ Triton infer ได้จริง และส่ง detect ผ่าน Triton / Triton live inference and routing detect through Triton
 
-**ทำอะไร / What to build.** ไคลเอนต์จริงแทนสตับ เมื่อ `TRITON_URL` ตอบและ infer สำเร็จ ค่อยตั้ง `live` เป็น true และให้ vision/face detect ไปทางนั้น URL ว่างหรือเซิร์ฟเวอร์ไม่ตอบ ต้องยังใช้เอนจินในโปรเซส และ infer ยัง 503 อย่าเพิ่มหน้าแอดมิน Triton
+**ทำอะไร / What to build.** ไคลเอนต์จริงแทนสตับ เมื่อ `TRITON_URL` ตอบและ infer สำเร็จ ค่อยตั้ง `live` เป็น true และให้ vision/face detect ไปทางนั้น URL ว่างหรือเซิร์ฟเวอร์ไม่ตอบ ต้องยังใช้เอนจินในโปรเซส และ infer ยัง 503 อย่าเพิ่มหน้าแอดมิน Triton ต้องแก้กฎ Triton stub-only ใน `AGENTS.md` (ADR-008, ADR-014) พร้อมกัน
 
-A real client in place of the stubs. Set `live` true only when `TRITON_URL` answers and infer succeeds, and send vision and face detect through it. An empty URL, or a server that does not answer, must keep the in-process engines, and infer stays 503. Do not add a Triton admin page.
+A real client in place of the stubs. Set `live` true only when `TRITON_URL` answers and infer succeeds, and send vision and face detect through it. An empty URL, or a server that does not answer, must keep the in-process engines, and infer stays 503. Do not add a Triton admin page. The Triton stub-only rule in `AGENTS.md` (ADR-008, ADR-014) changes with it.
 
-**ที่ไหน / Where.** `apps/mgmt/app/services/inference.py` (`refuse_triton` คืน 503 เสมอ, `live` เป็น false เสมอ), `apps/mgmt/app/api/v1/inference.py`, `apps/vision/app/services/vision/triton_stub.py` (`predict_yolo` คืน `None`), `apps/face/app/services/face/triton_stub.py` (`predict_face_embeddings` คืน `None`), จุดเรียกใน `apps/vision/app/services/vision/ultralytics_engine.py` และเอนจิน face
-
-**ค่าที่รออยู่ / Config already waiting.** `TRITON_URL`. ถ้าว่าง `TRITON_VISION_URL` และ `TRITON_FACE_URL` ยังเลือกเป้าหมายของ health probe บน BFF. `VISION_TRITON_URL` อยู่ที่โปรเซส vision แต่สตับไม่ส่งคำขอ สัญญาใน `contracts/openapi.yaml` เขียนไว้แล้วว่า `live` เป็น false และ infer เป็น 503
+**ที่ไหน / Where.** `apps/mgmt/app/services/inference.py` (`refuse_triton` คืน 503 เสมอ, `live` เป็น false เสมอ), `apps/mgmt/app/api/v1/inference.py`, `apps/vision/app/services/vision/triton_stub.py` (`predict_yolo` คืน `None`), `apps/face/app/services/face/triton_stub.py` (`predict_face_embeddings` คืน `None`), จุดเรียกใน `apps/vision/app/services/vision/ultralytics_engine.py` และเอนจิน face. Contract test (`tests/test_contract.py`) จะจับถ้า response ไม่ตรง `contracts/openapi.yaml`
 
 ### 7. Dynamic batching / การรวมเฟรมเป็นแบตช์
 
-**ทำอะไร / What to build.** รวมเฟรมที่รอในคิวเป็นการฟอร์เวิร์ดครั้งเดียวบน GPU คิววันนี้เป็น FIFO หนึ่งงานต่อเวิร์กเกอร์ `POST /v1/vision/detect/batch` เป็นรายการรูปในคำขอ HTTP ไม่ใช่การรวมคำขอที่มาพร้อมกัน หลังข้อ 6 ให้แบตช์ของ Triton ใช้คอนฟิกโมเดลบนเซิร์ฟเวอร์นั้น
+**เสร็จแล้วฝั่ง vision / Done for vision** (2026-12-04). `POST /v1/vision/detect` แบบเฟรมเดียวที่มาพร้อมกัน และใช้โมเดลกับพารามิเตอร์เดียวกัน จะถูกรวมเป็นการฟอร์เวิร์ดครั้งเดียว ค่าเริ่ม `VISION_MAX_BATCH=1` (ปิด) overlay GPU ตั้งไว้ 8
 
-Group queued frames into one GPU forward. Today's queues are FIFO, one job per worker. `POST /v1/vision/detect/batch` is a list of images on one HTTP call, not a merge of concurrent calls. After item 6, Triton dynamic batching belongs in that server's model config.
+Concurrent single-frame `POST /v1/vision/detect` calls that share model and predict parameters, queued within `VISION_BATCH_WINDOW_MS`, share one forward of at most `VISION_MAX_BATCH` frames. Default `1` (off). `deploy/docker-compose.vision.gpu.yml` sets 8. Code: `run_vision_detect_batched` in `apps/vision/app/services/vision/queue.py`. Tests: `apps/vision/tests/test_vision_batching.py`.
 
-**ที่ไหน / Where.** `apps/vision/app/services/vision/queue.py`, `apps/face/app/services/face/queue.py`, `detect_batch` ใน `apps/vision/app/services/vision/ultralytics_engine.py`. ไม่มีไฟล์คอนฟิกแบตช์ของ Triton ใน repo
+**ที่เหลือ / Still open.**
 
-**ค่าที่รออยู่ / Config already waiting.** `VISION_GPU_WORKERS`, `VISION_GPU_QUEUE_SIZE` (ค่าเริ่ม 64), `FACE_GPU_WORKERS`, `FACE_GPU_QUEUE_SIZE` (ค่าเริ่ม 64). ไม่มีตัวแปร `MAX_BATCH`
+- Face: `apps/face/app/services/face/queue.py` ยังเป็น FIFO หนึ่งงานต่อเวิร์กเกอร์ ไม่มี `FACE_MAX_BATCH` / the face queue is still FIFO, one job per worker, with no batch setting.
+- Triton: หลังข้อ 6 ให้แบตช์ของ Triton ใช้คอนฟิกโมเดลบนเซิร์ฟเวอร์นั้น ไม่มีไฟล์ `config.pbtxt` ใน repo / after item 6, Triton dynamic batching belongs in that server's model config. There is no `config.pbtxt` in this repo.
+- ไม่มีผลวัดบน GPU ใน repo ว่าค่า 8 กับหน้าต่าง 5 ms เหมาะไหม (`scripts/load/bff.js` ไม่ยิง vision) / no GPU measurement in the repo for 8 frames and a 5 ms window. Worth doing with item 5.
+
+**ค่าที่รออยู่ / Config already waiting.** `VISION_MAX_BATCH`, `VISION_BATCH_WINDOW_MS` (ค่าเริ่ม 5), `VISION_GPU_WORKERS`, `VISION_GPU_QUEUE_SIZE` (ค่าเริ่ม 64), `FACE_GPU_WORKERS`, `FACE_GPU_QUEUE_SIZE` (ค่าเริ่ม 64)
+
+---
+
+## ทำทีหลังได้ / Later, optional
+
+งานเล็กที่ทำบน CPU ได้ ไม่บล็อกอะไร / Small CPU items that block nothing:
+
+- Metrics โควตาต่อโปรเจกต์ (token ที่ใช้, เหลือ, จำนวนครั้งที่โดน 429) / per-project quota metrics
+- บันทึก usage/audit แบบ batch เพื่อลดการเขียน DB ต่อคำขอ ([`slo.md`](slo.md)) / batch usage and audit writes
+- คิว Postgres แบบ in-process ยังรับงานได้แค่ replica เดียว หลาย replica ให้ใช้ `JOB_QUEUE_BACKEND=redis` (ค่าเริ่มใน Helm) / the in-process Postgres queue is single-replica; several replicas use Redis
+- การส่งงานซ้ำเป็นแบบ at-least-once: job อาจรันซ้ำถ้า worker ขาดการติดต่อ Redis นานเกิน lease / delivery is at least once
+- ไม่ได้เปลี่ยนชื่อ package `app` ของแต่ละโปรเซส (ต้องแก้ import ทั้งหมด ได้ประโยชน์น้อยเมื่อไม่มีไฟล์ก๊อปแล้ว) / the `app` packages were not renamed

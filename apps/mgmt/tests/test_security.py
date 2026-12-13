@@ -261,6 +261,27 @@ def test_delivery_connects_to_the_checked_address_not_a_second_lookup(monkeypatc
     get_settings.cache_clear()
 
 
+def test_pinned_delivery_ignores_proxy_env(monkeypatch: pytest.MonkeyPatch):
+    """A proxy tunnel would verify TLS against the pinned IP, so pinned delivery goes direct.
+
+    httpx skips env proxies whenever a transport is passed, so check the client options instead.
+    """
+    get_settings.cache_clear()
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns("93.184.216.34"))
+    real_client = httpx.AsyncClient
+    options: list[dict] = []
+
+    def recording_client(**kwargs):
+        options.append(kwargs)
+        kwargs["transport"] = httpx.MockTransport(lambda request: httpx.Response(204))
+        return real_client(**kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", recording_client)
+    asyncio.run(deliver_webhook(_hook_job("https://hooks.example.com/job")))
+    assert options and options[0]["trust_env"] is False
+    get_settings.cache_clear()
+
+
 def test_delivery_tries_the_next_checked_address(monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
 

@@ -16,6 +16,7 @@ DNS rebinding: delivery resolves the host once, checks every answer, and then
 connects to one of those checked addresses. The request keeps the original
 ``Host`` header, and HTTPS keeps the original name for SNI and certificate
 checks. A second lookup that could return a private address never happens.
+Pinned delivery ignores ``HTTPS_PROXY``/``HTTP_PROXY``: it connects directly.
 
 When ``JOB_WEBHOOK_SECRET`` is set, each delivery is signed:
 ``X-AI-Core-Signature: sha256=HMAC_SHA256(secret, "{timestamp}.{body}")`` with
@@ -137,6 +138,7 @@ def pinned_request(url: str, address: str) -> tuple[httpx.URL, dict[str, str], d
     extensions = {"sni_hostname": original.host} if original.scheme == "https" else {}
     return original.copy_with(host=address), {"Host": host_header}, extensions
 
+
 def sign_body(secret: str, timestamp: str, body: bytes) -> str:
     mac = hmac.new(secret.encode("utf-8"), timestamp.encode("ascii") + b"." + body, hashlib.sha256)
     return "sha256=" + mac.hexdigest()
@@ -156,7 +158,11 @@ async def deliver_webhook(
         timestamp = str(int(time.time()))
         headers["X-AI-Core-Timestamp"] = timestamp
         headers["X-AI-Core-Signature"] = sign_body(secret, timestamp, body)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=transport) as client:
+    # trust_env=False: an HTTPS_PROXY tunnel would do TLS against the pinned IP instead of the
+    # original name (httpcore ignores sni_hostname there), so pinned delivery connects directly.
+    async with httpx.AsyncClient(
+        timeout=timeout, follow_redirects=False, transport=transport, trust_env=not addresses
+    ) as client:
         if not addresses:
             response = await client.post(job.webhook_url, content=body, headers=headers)
         else:

@@ -125,9 +125,9 @@ X-AI-Core-Signature: sha256=HMAC_SHA256(secret, "1700000000." + raw_body)
 
 Receivers recompute the HMAC over the raw body and reject timestamps older than a few minutes.
 
-If `HTTPS_PROXY` / `HTTP_PROXY` is set in the mgmt container, delivery goes through that proxy
-to the pinned address. An egress proxy or firewall that blocks private ranges is still a good
-second layer.
+Pinned delivery connects directly and ignores `HTTPS_PROXY` / `HTTP_PROXY` (a proxy tunnel
+would do TLS against the IP instead of the original name). An egress firewall that blocks
+private ranges is still a good second layer.
 
 ## CORS
 
@@ -173,6 +173,5 @@ done
 (Volume names carry the compose project prefix; `docker volume ls` shows them.)
 
 ## Not covered yet
-
 
 No known gaps. Report new ones here.

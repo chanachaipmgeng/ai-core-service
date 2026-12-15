@@ -1,9 +1,9 @@
-fastapi==0.165.1
-uvicorn[standard]==0.55.0
+fastapi==0.168.0
+uvicorn[standard]==0.56.0
 httpx==0.29.0
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.10
 # One connection pool per process for the ops store, job queue, and RAG index.
-psycopg-pool==3.3.3
+psycopg-pool==3.3.4
 # Traces when OTEL_EXPORTER_OTLP_ENDPOINT is set (FastAPI itself requires opentelemetry-api).
 opentelemetry-sdk==1.46.1
 opentelemetry-exporter-otlp-proto-http==1.46.1
@@ -15,7 +15,7 @@ pydantic-settings==2.16.4
 pytest==9.2.0
 pytest-asyncio==1.5.0
 python-multipart==0.0.34
-pypdf==7.2.0
+pypdf==7.3.1
 # CPU page rasterizer for scanned PDFs. The wheel bundles PDFium. No GPU, no poppler.
 pypdfium2==5.15.2
 # CPU PNG/JPEG OCR. ONNX models ship in the wheel. No GPU.

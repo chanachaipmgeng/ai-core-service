@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-29)
+Accepted (2026-11-29). Media kind `generated` is [ADR-025](025-nano-banana-3-images.md).
 
 ## Context
 

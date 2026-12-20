@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-001"
     embedding_provider: str = "auto"  # auto | google | local
     tts_provider: str = "auto"  # auto | gemini | elevenlabs
+    gemini_image_model: str = "gemini-nano-banana-3"
+    image_gen_timeout_seconds: float = 90.0
 
     stt_max_bytes: int = 10 * 1024 * 1024
     host: str = "0.0.0.0"

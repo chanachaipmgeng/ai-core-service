@@ -22,6 +22,7 @@ const LABELS: Record<PanelId, string> = {
   face: "Face quality",
   jobs: "Jobs",
   ocr: "OCR",
+  images: "Images",
   rag: "RAG",
   streams: "Streams",
   guardrails: "Guardrails",
@@ -51,7 +52,7 @@ export const SHELL_NAV: ShellNavGroup[] = [
   {
     id: "services",
     label: "Services",
-    items: [item("jobs"), item("ocr"), item("rag"), item("streams"), item("guardrails"), item("adapters")],
+    items: [item("jobs"), item("ocr"), item("images"), item("rag"), item("streams"), item("guardrails"), item("adapters")],
   },
   {
     id: "console",

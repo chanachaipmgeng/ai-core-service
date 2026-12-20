@@ -25,6 +25,7 @@ describe("catalog", () => {
     expect(CONSOLE_PANELS.find((p) => p.id === "media")?.title).toBe("Datasets");
     expect(CONSOLE_PANELS.find((p) => p.id === "jobs")?.path).toBe("/jobs");
     expect(CONSOLE_PANELS.find((p) => p.id === "ocr")?.path).toBe("/ocr");
+    expect(CONSOLE_PANELS.find((p) => p.id === "images")?.path).toBe("/images");
     expect(CONSOLE_PANELS.find((p) => p.id === "rag")?.path).toBe("/rag");
     expect(CONSOLE_PANELS.find((p) => p.id === "streams")?.path).toBe("/streams");
     expect(CONSOLE_PANELS.find((p) => p.id === "guardrails")?.path).toBe("/guardrails");

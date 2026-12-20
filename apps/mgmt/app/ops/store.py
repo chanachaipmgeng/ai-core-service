@@ -54,7 +54,7 @@ REPORT_SHAPE = {
     "detail": "string",
 }
 
-MEDIA_KINDS: tuple[str, ...] = ("dataset", "gallery")
+MEDIA_KINDS: tuple[str, ...] = ("dataset", "gallery", "generated")
 MEDIA_CAP = 2000
 MEDIA_NOTE = (
     "Ops images for this project. Bytes are on the registry artifact path "
@@ -592,7 +592,7 @@ def _new_image(
     size: int,
 ) -> dict:
     if kind not in MEDIA_KINDS:
-        raise ValueError("kind must be dataset or gallery")
+        raise ValueError("kind must be dataset, gallery, or generated")
     if not sha256 or not storage_uri:
         raise ValueError("storageUri is required")
     safe_name = Path(filename or "image").name

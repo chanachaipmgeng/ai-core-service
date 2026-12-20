@@ -69,3 +69,41 @@ class EmbeddingsResponse(BaseModel):
     dims: int
     model: str
     provider: Literal["google", "local"]
+
+
+class ImageReference(BaseModel):
+    image_base64: str = Field(alias="imageBase64")
+    mime_type: str | None = Field(default=None, alias="mimeType")
+
+    model_config = {"populate_by_name": True}
+
+
+class ImageGenerateRequest(BaseModel):
+    prompt: str
+    aspect_ratio: str | None = Field(default=None, alias="aspectRatio")
+    image_size: str | None = Field(default="1K", alias="imageSize")
+    background: Literal["auto", "opaque", "transparent"] = "auto"
+    thinking_level: Literal["minimal", "medium", "high"] = Field(default="medium", alias="thinkingLevel")
+    reference_images: list[ImageReference] = Field(default_factory=list, alias="referenceImages")
+    model: str | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+class ImageBlob(BaseModel):
+    image_base64: str = Field(alias="imageBase64")
+    mime_type: str = Field(alias="mimeType")
+
+    model_config = {"populate_by_name": True}
+
+
+class ImageGenerateResponse(BaseModel):
+    image_base64: str = Field(alias="imageBase64")
+    mime_type: str = Field(alias="mimeType")
+    images: list[ImageBlob] = Field(default_factory=list)
+    text: str = ""
+    model: str
+    provider: str = "gemini"
+    live_model: bool = Field(default=True, alias="liveModel")
+
+    model_config = {"populate_by_name": True}

@@ -4,6 +4,7 @@ import { AuditPanel } from "./panels/AuditPanel";
 import { FacePanel } from "./panels/FacePanel";
 import { GatewayPanel } from "./panels/GatewayPanel";
 import { GuardrailsPanel } from "./panels/GuardrailsPanel";
+import { ImagesPanel } from "./panels/ImagesPanel";
 import { JobsPanel } from "./panels/JobsPanel";
 import { MediaPanel } from "./panels/MediaPanel";
 import { OcrPanel } from "./panels/OcrPanel";
@@ -38,6 +39,7 @@ export function App() {
             <Route path="registry" element={<RegistryPanel />} />
             <Route path="jobs" element={<JobsPanel />} />
             <Route path="ocr" element={<OcrPanel />} />
+            <Route path="images" element={<ImagesPanel />} />
             <Route path="rag" element={<RagPanel />} />
             <Route path="streams" element={<StreamsPanel />} />
             <Route path="guardrails" element={<GuardrailsPanel />} />

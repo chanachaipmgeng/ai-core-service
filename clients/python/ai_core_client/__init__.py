@@ -61,6 +61,34 @@ class AiCoreClient:
             body["model"] = model
         return self._client.post(f"{self.base_url}/v1/llm/generate", json=body).raise_for_status().json()
 
+    def generate_image(
+        self,
+        prompt: str,
+        *,
+        aspect_ratio: str | None = None,
+        image_size: str = "1K",
+        background: str = "auto",
+        thinking_level: str = "medium",
+        store: bool = True,
+        label: str = "",
+        filename: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "prompt": prompt,
+            "imageSize": image_size,
+            "background": background,
+            "thinkingLevel": thinking_level,
+            "store": store,
+            "label": label,
+        }
+        if aspect_ratio:
+            body["aspectRatio"] = aspect_ratio
+        if filename:
+            body["filename"] = filename
+        return (
+            self._client.post(f"{self.mgmt_base_url}/v1/core/images/generate", json=body).raise_for_status().json()
+        )
+
     def embed(
         self,
         texts: list[str],

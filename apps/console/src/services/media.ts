@@ -1,6 +1,6 @@
 /** Ops dataset and gallery copy. The browser lab gallery is not this list. */
 
-export const MEDIA_KINDS = ["dataset", "gallery"] as const;
+export const MEDIA_KINDS = ["dataset", "gallery", "generated"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 export const MEDIA_BOUNDARY =

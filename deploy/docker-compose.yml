@@ -17,6 +17,8 @@ services:
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-auto}
+      GEMINI_IMAGE_MODEL: ${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}
+      IMAGE_GEN_TIMEOUT_SECONDS: ${IMAGE_GEN_TIMEOUT_SECONDS:-90}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health')"]
       interval: 10s

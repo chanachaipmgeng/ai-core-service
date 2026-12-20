@@ -1,12 +1,12 @@
 # What is running
 
-Picture of `main` (OpenAPI 0.16.0). Work that is not here is [`docs/ops/remaining-work.md`](ops/remaining-work.md).
+Picture of `main` (OpenAPI 0.17.0). Work that is not here is [`docs/ops/remaining-work.md`](ops/remaining-work.md).
 
 ## Processes
 
 | Process | Port | Role |
 |---|---|---|
-| Gateway `apps/gateway` | 8088 | LLM generate/stream, STT, TTS, text embeddings |
+| Gateway `apps/gateway` | 8088 | LLM generate/stream, STT, TTS, text embeddings, Nano Banana 3 images |
 | Face `apps/face` | 8089 | detect, embed, quality, liveness, compare |
 | Vision `apps/vision` | 8090 | YOLO detect, batch, models. Not face |
 | Registry `apps/registry` | 8091 | models, activate/deploy/rollback, dataset stage and annotate round trip (ADR-019), train with retry, restart recovery, and resume from last.pt (ADR-023), offline compare with an optional promote gate (ADR-024), playground history |
@@ -26,18 +26,19 @@ Each process has `/health` and `/ready`. CI stays on mock and stub (`FACE_ENGINE
   - Redis queue: a running job holds a lease (`JOB_RUN_LEASE_SECONDS`, default 60) that its worker renews while it runs. If the worker dies, another worker re-queues the job when the lease expires; the lost run counts as an attempt, and a job whose attempts are used up this way ends in dead letter. Delivery is at least once: a job can run twice if its worker loses Redis for a whole lease
   - `Idempotency-Key` (per project): the same key and body returns the original job with 200 and `Idempotent-Replayed: true`; the same key with another body is 409
   - Several BFF replicas: use `JOB_QUEUE_BACKEND=redis` with the separate worker. With the Postgres ops store and the memory queue, a job is claimed only by the replica that accepted it, and a restarting replica re-queues every `running` row
+- `POST /v1/core/images/generate` — Nano Banana 3 via the gateway, then store as media `kind=generated` for the caller's project. List and download stay on `/v1/core/images`. Requires the gateway scope
 - `POST /v1/core/ocr` and `POST /v1/core/ocr/batch` — UTF-8, a digital PDF text layer (`pypdf`), scanned PDF pages (`pypdfium2` then RapidOCR), PNG/JPEG pixels (RapidOCR). `live_model` stays false
 - `POST /v1/core/rag/documents`, `/query`, `/ingest` — chunk, embed, cosine-plus-lexical rerank for one `project_id`. Default embedder is the local hash. `RAG_EMBED_BACKEND=gateway` calls the gateway and does not fall back
 - `POST /v1/core/stream/sources` — register `rtsp`, `webrtc`, or `audio`. `ingest` stays false
 - `POST /v1/core/guardrails/check` and `/eval` — rules. A failed eval with `block_promote` makes that project's promote return 409
 - `GET /v1/core/inference/health`, `POST /v1/core/inference/triton/{vision|face}` (always 503), `POST /v1/core/inference/llm/chat` (forwards only after vLLM or TGI answers)
-- Projects, keys, usage, audit, GPU report, and dataset/gallery images under `/v1/mgmt/*`, plus `POST /v1/mgmt/copy` for media and RAG documents across projects (ADR-020)
+- Projects, keys, usage, audit, GPU report, and dataset/gallery/generated images under `/v1/mgmt/*`, plus `POST /v1/mgmt/copy` for media and RAG documents across projects (ADR-020)
 
 Rate limit, token quota, and a per-project circuit breaker run on `/v1/core/*` (`CONTROLS_BACKEND=memory` or `redis`). The debit is the larger of the route's server cost (`TOKEN_COST_RULES`, else `DEFAULT_TOKEN_COST`) and the caller's `X-Token-Cost` or job `tokens`. Bodies over `CORE_MAX_BODY_BYTES` get 413. Webhooks to private or local addresses are refused. Production settings: [`docs/ops/security-baseline.md`](ops/security-baseline.md).
 
 ## Console
 
-Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Train, Datasets, Registry, Jobs, OCR, RAG, Streams, Guardrails, Adapters, Usage / GPU, Audit, Settings. Copy-code samples target `/v1/core/*`. The Face lab gallery stays in the browser. Dataset and gallery images on the Datasets screen are ops metadata, not the product enroll store.
+Port 8092. Panels: Overview, Projects, Face, Vision, Voice / LLM, Playground, Train, Datasets, Registry, Jobs, OCR, Images, RAG, Streams, Guardrails, Adapters, Usage / GPU, Audit, Settings. Copy-code samples target `/v1/core/*`. The Face lab gallery stays in the browser. Dataset, gallery, and generated images on the Datasets screen are ops metadata, not the product enroll store. The Images screen calls `POST /v1/core/images/generate` (ADR-025).
 
 ## Postgres
 

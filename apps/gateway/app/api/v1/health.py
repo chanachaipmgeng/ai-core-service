@@ -29,5 +29,6 @@ async def ready() -> ReadyOut:
             "elevenlabs": elevenlabs_available(),
             "stt": gemini_stt_available() or whisper_available(),
             "embeddings_google": bool(settings.google_api_key.strip()),
+            "gemini_image": bool(settings.google_api_key.strip()),
         },
     )

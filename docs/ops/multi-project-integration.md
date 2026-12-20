@@ -31,7 +31,7 @@ Single shared AI Core (`ai-core-service`) connected to `AI_Portfolio`, `myTask`,
 
 ### Live Gemini + Live CUDA GPU Mode (RTX 5050 8 GB)
 
-1. Set `GOOGLE_API_KEY=...` in `ai-core-service/.env` (required for live Gateway LLM/STT/TTS/Google Embeddings).
+1. Set `GOOGLE_API_KEY=...` in `ai-core-service/.env` (required for live Gateway LLM/STT/TTS/Google Embeddings and Nano Banana 3 image generation).
 2. Build and start `ai-core` on CUDA 12.8 GPU while offloading `SentinelVision` & `AI_VISION` to CPU:
 
 ```powershell

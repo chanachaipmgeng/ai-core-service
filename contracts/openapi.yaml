@@ -1,17 +1,18 @@
 openapi: 3.1.0
 info:
   title: AI Core Service
-  version: 0.16.0
+  version: 0.17.0
   description: |
-    Shared AI core — Phase 1 CPU gateway (llm, stt/tts, text embeddings) on :8088,
+    Shared AI core - Phase 1 CPU gateway (llm, stt/tts, text embeddings, Nano Banana 3 images) on :8088,
     Phase 2 face-inference on :8089, Phase 2B vision-inference on :8090,
     Phase 2C/2D model-registry + train (stub|ultralytics) + object store (mock|fs|s3) +
-    dataset stage + activate→vision materialize + production rollback + ops playground
+    dataset stage + activate-to-vision materialize + production rollback + ops playground
     history + train worker status on :8091, Ops Console on :8092.
     Mgmt BFF on :8093 is the only door: `/v1/core/{gateway,face,vision,registry}/*` proxy,
-    `/v1/core/{ocr,rag,stream,guardrails,inference}/*`, and `POST/GET /v1/core/jobs`.
+    `/v1/core/{ocr,images,rag,stream,guardrails,inference}/*`, and `POST/GET /v1/core/jobs`.
     Per-project rate limit, token quota, and circuit breaker, plus ops projects,
-    hashed API keys, usage, audit, a GPU report, and project-scoped dataset and gallery images.
+    hashed API keys, usage, audit, a GPU report, project-scoped dataset and gallery images,
+    and Nano Banana 3 generated images stored as media kind generated.
     X-API-Key or Bearer resolves to project_id. Issued keys are stored as sha256 only;
     the raw key is returned once from POST /v1/mgmt/projects/{projectId}/keys.
     Ops store is memory (default, pytest), fs, or postgres. Compose starts Postgres for mgmt:
@@ -59,6 +60,7 @@ tags:
   - name: stt
   - name: tts
   - name: embeddings
+  - name: images
   - name: face
   - name: vision
   - name: models
@@ -296,6 +298,36 @@ paths:
                 $ref: "#/components/schemas/EmbeddingsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/images/generate:
+    post:
+      tags: [images]
+      summary: Generate an image with Nano Banana 3
+      description: |
+        Calls Gemini generateContent with model GEMINI_IMAGE_MODEL (default gemini-nano-banana-3).
+        An empty GOOGLE_API_KEY returns 503. No placeholder image is invented.
+        Products should call this through the BFF at POST /v1/core/images/generate when they also want the file stored.
+      operationId: generateImage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageGenerateRequest"
+      responses:
+        "200":
+          description: Generated image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageGenerateResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /v1/vision/face/detect:
     post:
       tags: [face]
@@ -754,7 +786,7 @@ paths:
       description: |
         Writes `{modelKey}.pt` (+ `.meta.json` with classList/metrics) under
         `REGISTRY_MATERIALIZE_DIR` (shared with vision). Product detect `modelId`
-        must equal registry `modelKey`. Triton remains a stub seam — deferred.
+        must equal registry `modelKey`. Triton remains a stub seam - deferred.
       operationId: deployModel
       servers:
         - url: http://localhost:8091
@@ -921,7 +953,7 @@ paths:
     get:
       tags: [ops]
       summary: List ops playground runs for comparison
-      description: Ops comparison log only — not a tenant CMS or dataset store.
+      description: Ops comparison log only - not a tenant CMS or dataset store.
       operationId: listPlaygroundHistory
       servers:
         - url: http://localhost:8091
@@ -993,8 +1025,8 @@ paths:
   /v1/datasets/stage:
     post:
       tags: [datasets]
-      summary: Stage a zip or YOLO file tree → datasetUri for train jobs
-      description: Thin helper only — no editor, RBAC, or version CMS. The annotate round trip is /v1/datasets/{datasetId}/export and /import (ADR-019).
+      summary: Stage a zip or YOLO file tree to datasetUri for train jobs
+      description: Thin helper only - no editor, RBAC, or version CMS. The annotate round trip is /v1/datasets/{datasetId}/export and /import (ADR-019).
       operationId: stageDataset
       servers:
         - url: http://localhost:8091
@@ -1604,6 +1636,155 @@ paths:
         "401":
           $ref: "#/components/responses/MgmtError"
         "403":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/images/generate:
+    post:
+      tags: [images]
+      summary: Generate a Nano Banana 3 image and store it for this project
+      description: |
+        Forwards to the gateway POST /v1/images/generate, then stores the bytes as media
+        kind generated when store is true (default). Requires the gateway scope.
+        The project must exist in the ops store before a stored generate.
+      operationId: generateCoreImage
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CoreImageGenerateRequest"
+      responses:
+        "200":
+          description: Generated image, stored when requested
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreImageGenerateResponse"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "403":
+          $ref: "#/components/responses/MgmtError"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+        "502":
+          $ref: "#/components/responses/MgmtError"
+        "503":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/images:
+    get:
+      tags: [images]
+      summary: List generated images for this project
+      operationId: listCoreImages
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Generated images
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreImageList"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/images/{imageId}:
+    get:
+      tags: [images]
+      summary: One generated image's metadata
+      operationId: getCoreImage
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Image metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsMediaImage"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+    delete:
+      tags: [images]
+      summary: Remove generated image metadata. The artifact blob is kept.
+      operationId: deleteCoreImage
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpsMediaDeleted"
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+  /v1/core/images/{imageId}/content:
+    get:
+      tags: [images]
+      summary: Download generated image bytes
+      operationId: getCoreImageContent
+      servers:
+        - url: http://localhost:8093
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Image bytes
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/MgmtError"
+        "404":
           $ref: "#/components/responses/MgmtError"
   /v1/core/rag/documents:
     post:
@@ -2382,7 +2563,7 @@ paths:
       tags: [mgmt]
       summary: List training images or face-gallery images for one project
       description: |
-        Service X-API-Key. `kind` is `dataset` (training images) or `gallery` (ops face images).
+        Service X-API-Key. `kind` is `dataset` (training images), `gallery` (ops face images), or `generated` (Nano Banana 3 assets).
         Rows are isolated by `project_id`. Bytes are not in this response.
         This list is not the product face gallery, enroll database, or attendance source of truth.
         The Face lab gallery stays in the browser.
@@ -2400,7 +2581,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [dataset, gallery]
+            enum: [dataset, gallery, generated]
       responses:
         "422":
           $ref: "#/components/responses/ValidationError"
@@ -2438,7 +2619,7 @@ paths:
                   type: string
                 kind:
                   type: string
-                  enum: [dataset, gallery]
+                  enum: [dataset, gallery, generated]
                 label:
                   type: string
                   description: Optional class name or person label. Not an enroll identity.
@@ -2759,6 +2940,122 @@ components:
         provider:
           type: string
           enum: [google, local]
+    ImageReference:
+      type: object
+      required: [imageBase64]
+      properties:
+        imageBase64:
+          type: string
+        mimeType:
+          type: [string, "null"]
+    ImageGenerateRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+        aspectRatio:
+          type: [string, "null"]
+        imageSize:
+          type: [string, "null"]
+          default: 1K
+        background:
+          type: string
+          enum: [auto, opaque, transparent]
+          default: auto
+        thinkingLevel:
+          type: string
+          enum: [minimal, medium, high]
+          default: medium
+        referenceImages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageReference"
+        model:
+          type: [string, "null"]
+    ImageBlob:
+      type: object
+      required: [imageBase64, mimeType]
+      properties:
+        imageBase64:
+          type: string
+        mimeType:
+          type: string
+    ImageGenerateResponse:
+      type: object
+      required: [imageBase64, mimeType, model, provider]
+      properties:
+        imageBase64:
+          type: string
+        mimeType:
+          type: string
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageBlob"
+        text:
+          type: string
+        model:
+          type: string
+        provider:
+          type: string
+        liveModel:
+          type: boolean
+    CoreImageGenerateRequest:
+      allOf:
+        - $ref: "#/components/schemas/ImageGenerateRequest"
+        - type: object
+          properties:
+            store:
+              type: boolean
+              default: true
+            label:
+              type: string
+            filename:
+              type: string
+    CoreImageGenerateResponse:
+      type: object
+      required: [projectId, imageBase64, mimeType, stored]
+      properties:
+        projectId:
+          type: string
+        prompt:
+          type: string
+        imageBase64:
+          type: string
+        mimeType:
+          type: string
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageBlob"
+        text:
+          type: string
+        model:
+          type: [string, "null"]
+        provider:
+          type: string
+        liveModel:
+          type: boolean
+        stored:
+          type: boolean
+        image:
+          oneOf:
+            - $ref: "#/components/schemas/OpsMediaImage"
+            - type: "null"
+    CoreImageList:
+      type: object
+      required: [projectId, kind, items]
+      properties:
+        projectId:
+          type: string
+        kind:
+          type: string
+          enum: [generated]
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpsMediaImage"
     ErrorEnvelope:
       type: object
       required: [error]
@@ -4371,7 +4668,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [dataset, gallery]
+          enum: [dataset, gallery, generated]
         label:
           type: string
         filename:
@@ -4382,7 +4679,7 @@ components:
           type: string
         storageUri:
           type: string
-          description: mock://blobs/{sha256}, file://…/blobs/{sha256}, or s3://bucket/blobs/{sha256}
+          description: mock://blobs/{sha256}, file://.../blobs/{sha256}, or s3://bucket/blobs/{sha256}
         bytes:
           type: integer
         createdAt:
@@ -4400,7 +4697,7 @@ components:
           type: string
         kind:
           type: ["string", "null"]
-          enum: [dataset, gallery, null]
+          enum: [dataset, gallery, generated, null]
         artifactBackend:
           type: string
           enum: [mock, fs, s3]

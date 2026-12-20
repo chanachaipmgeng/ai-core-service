@@ -59,6 +59,7 @@ def required_scope(path: str, method: str, job_type: str | None) -> str | None:
     Train jobs need registry. RAG ingest needs rag. Video, stream status, and
     OCR jobs stay unscoped so an existing project key can still enqueue them.
     The OCR, stream, guardrail, and inference routes require their own scope.
+    `/v1/core/images` requires the gateway scope.
     """
     parts = [part for part in path.split("/") if part]
     if len(parts) < 3 or parts[0] != "v1" or parts[1] != "core":
@@ -66,6 +67,8 @@ def required_scope(path: str, method: str, job_type: str | None) -> str | None:
     service = parts[2]
     if service in ALL_SCOPES:
         return service
+    if service == "images":
+        return "gateway"
     if service == "jobs" and method.upper() == "POST" and len(parts) == 3 and job_type:
         try:
             kind = normalize_job_type(job_type)

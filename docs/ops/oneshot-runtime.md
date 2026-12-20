@@ -11,7 +11,7 @@ Also see: [`face-gpu.md`](./face-gpu.md) · [`vision-gpu.md`](./vision-gpu.md) �
 | NVIDIA driver + `nvidia-smi` | face.gpu, vision.gpu, registry.gpu (train) |
 | [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) | same |
 | Disk for CUDA images + weights | ~tens of GB first build |
-| `GOOGLE_API_KEY` (optional OpenAI / ElevenLabs) | **gateway** LLM / STT / TTS / embeddings only |
+| `GOOGLE_API_KEY` (optional OpenAI / ElevenLabs) | **gateway** LLM / STT / TTS / embeddings / Nano Banana 3 images only |
 | Shared API key | `CORE_API_KEYS` on core = `AI_CORE_API_KEY` on products |
 
 **CPU-only OK:** gateway, mgmt, console, MinIO, registry with `mock|fs` + `TRAIN_BACKEND=stub`, face/vision mock images.
@@ -39,7 +39,7 @@ docker compose \
 
 | Service | Port | Overlay role |
 |---|---|---|
-| gateway | **8088** | CPU; needs provider keys for live LLM/STT/TTS |
+| gateway | **8088** | CPU; needs provider keys for live LLM/STT/TTS/embeddings/images |
 | face | **8089** | `face.gpu` → InsightFace `cuda:0` |
 | vision | **8090** | `vision.gpu` → Ultralytics `cuda:0` |
 | registry | **8091** | `registry.gpu` train + `registry.minio` S3 blobs |
@@ -132,12 +132,12 @@ Ops Console: `http://<host>:8092` (Settings → key + mgmt same-origin).
 | Secret / flag | Required for |
 |---|---|
 | `CORE_API_KEYS` | All HTTP processes + products |
-| `GOOGLE_API_KEY` | Gateway Gemini LLM / STT / TTS / embeddings |
+| `GOOGLE_API_KEY` | Gateway Gemini LLM / STT / TTS / embeddings / Nano Banana 3 images |
 | `OPENAI_API_KEY` | Optional Whisper STT |
 | `ELEVENLABS_API_KEY` | Optional ElevenLabs TTS |
 | MinIO root / `REGISTRY_S3_*` | Registry S3 overlay (defaults `minioadmin`) |
 
-Without `GOOGLE_API_KEY`, gateway `/health` stays 200 but LLM/STT/TTS routes return **503**.
+Without `GOOGLE_API_KEY`, gateway `/health` stays 200 but LLM/STT/TTS/image routes return **503**.
 
 ## CI
 

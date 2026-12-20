@@ -4,17 +4,17 @@ Shared AI core for MyHR / IVAP product repos.
 
 | Process | Port | Modules |
 |---|---|---|
-| `apps/gateway` | **8088** | `llm-gateway`, `tts-stt`, text `embedding-service` |
+| `apps/gateway` | **8088** | `llm-gateway`, `tts-stt`, text `embedding-service`, Nano Banana 3 images |
 | `apps/face` | **8089** | `face-inference` — detect / embed / quality / liveness / compare |
 | `apps/vision` | **8090** | `vision-inference` — YOLO detect / batch / models |
 | `apps/registry` | **8091** | `model-registry` + train (`stub` \| `ultralytics`) + store (`mock` \| `fs` \| `s3`) |
 | `apps/console` | **8092** | Ops Console (Vite/React) — exercises every process |
-| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/*` proxy, jobs, OCR, RAG, stream status, guardrails, inference adapters, projects, usage, audit, dataset/gallery images |
+| `apps/mgmt` | **8093** | Management BFF — status, `/v1/core/*` proxy, jobs, OCR, Nano Banana 3 images, RAG, stream status, guardrails, inference adapters, projects, usage, audit, dataset/gallery/generated images |
 
-OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.16.0).  
+OpenAPI source of truth: [`contracts/openapi.yaml`](contracts/openapi.yaml) (v0.17.0).  
 What is running: [`docs/system.md`](docs/system.md). Work that is not on main: [`docs/ops/remaining-work.md`](docs/ops/remaining-work.md).
 
-- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**, Postgres ops store **012**, dataset/gallery images **013**, target services **014**)
+- ADRs: [`docs/adr/`](docs/adr/) (Ops Console **005**, object store/train **006**, mgmt BFF **007**, ready-model materialize **008**, BFF jobs and limits **010**, ops projects/usage/audit **011**, Postgres ops store **012**, dataset/gallery images **013**, target services **014**, Nano Banana 3 images **025**)
 
 **Product locals stay:** IVAP / Sentinel / Portfolio keep their engines; cutover is opt-in via `AI_CORE_*_URL` flags.
 
@@ -29,7 +29,7 @@ npm install
 npm run dev          # http://localhost:8092
 ```
 
-Panels: Overview · Projects · Face · Vision · Voice / LLM · Playground · Train · Datasets · Registry · Jobs · OCR · RAG · Streams · Guardrails · Adapters · Usage / GPU · Audit · Settings.  
+Panels: Overview · Projects · Face · Vision · Voice / LLM · Playground · Train · Datasets · Registry · Jobs · OCR · Images · RAG · Streams · Guardrails · Adapters · Usage / GPU · Audit · Settings.  
 Face, Vision, Voice / LLM, and the BFF screens copy cURL, Python, and JS from the form, aimed at `/v1/core/*`.  
 Extend a future process via `apps/console/src/services/catalog.ts` + panel route + mgmt proxy map.
 
@@ -46,6 +46,7 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 - `GET /v1/mgmt/catalog` — `AI_CORE_*_URL` hints  
 - `/v1/core/{gateway|face|vision|registry}/…` — reverse proxy  
 - `POST /v1/core/jobs` → `job_id`, poll `GET /v1/core/jobs/{job_id}` (train handoff; OCR and RAG run when the payload has work; video and stream are status only)  
+- `POST /v1/core/images/generate` — Nano Banana 3 (`gemini-nano-banana-3`) via the gateway, stored as media `kind=generated`. List, download, and delete stay on `/v1/core/images`. Requires the `gateway` scope. Empty `GOOGLE_API_KEY` is 503; no placeholder image is invented. See [`docs/adr/025-nano-banana-3-images.md`](docs/adr/025-nano-banana-3-images.md)
 - `POST /v1/core/ocr` and `POST /v1/core/ocr/batch` — text and digital PDF text. Batch returns `job_id`  
 - `POST /v1/core/rag/documents`, `/query`, and `/ingest` — chunk, embed, rerank inside `project_id`  
 - `POST /v1/core/stream/sources` — register RTSP, WebRTC, or audio, then a status job  
@@ -55,7 +56,7 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 - `POST /v1/mgmt/projects` and `POST /v1/mgmt/projects/{id}/keys` — service key. The raw key is returned once; the store keeps sha256. Scopes are gateway, face, vision, registry, ocr, rag, stream, guardrails, inference  
 - `GET /v1/mgmt/usage` and `GET /v1/mgmt/audit?project_id=` — requests, tokens, average latency, and the call log  
 - `GET /v1/mgmt/gpu` — unavailable until `POST /v1/mgmt/gpu/report` (same honesty as train worker reports)  
-- `GET/POST /v1/mgmt/media` — training images (`kind=dataset`) and an ops face gallery (`kind=gallery`) for one `project_id`. Bytes use the registry artifact path. Metadata is the ops store. This is not the product gallery.
+- `GET/POST /v1/mgmt/media` — training images (`kind=dataset`), an ops face gallery (`kind=gallery`), and Nano Banana 3 assets (`kind=generated`) for one `project_id`. Bytes use the registry artifact path. Metadata is the ops store. This is not the product gallery.
 - `OPS_STORE_BACKEND=memory` (default, pytest), `fs`, or `postgres`. The mgmt compose file starts Postgres and sets `postgres`. That database holds projects, hashed keys, usage logs, audit logs, in-process jobs, image metadata, the rate window, the spent-token counter (rebuilt from usage on startup), the circuit breaker, GPU reports, and the RAG index (`rag_documents`, `rag_chunks`). memory and fs keep the rate window, spent tokens, and circuit breaker in the BFF process. The RAG index follows the same backend (process memory, `OPS_STORE_DIR/rag.json`, or those tables). Stream sources and guardrail evals follow the same backend (memory, `ops.json`, or `stream_sources` / `guardrail_evals`)
 
 ## What is a real call
@@ -73,6 +74,7 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 | Promote after a failed blocking eval | The BFF returns 409 and does not call registry |
 | Inference health with a URL set | HTTP probe of that endpoint. The URL is not returned |
 | `POST /v1/core/inference/llm/chat` when vLLM or TGI answers | HTTP forward to `/v1/chat/completions` |
+| `POST /v1/core/images/generate` when `GOOGLE_API_KEY` is set | Gateway calls Gemini `gemini-nano-banana-3`, then the BFF stores `kind=generated` unless `store=false` |
 
 ## What stays a stub
 
@@ -88,6 +90,7 @@ PYTHONPATH=apps/mgmt uvicorn app.main:app --host 0.0.0.0 --port 8093
 | Triton adapter | Health can show a configured endpoint answered. `live` stays false. Infer returns 503 |
 | vLLM/TGI with no URL, or a URL that does not answer | `available` is false. Chat is 503. No local completion is invented |
 | Face and vision serving | Still the in-process engines. Detect is not routed through Triton |
+| Image generate with empty `GOOGLE_API_KEY` | Gateway and BFF return 503. No placeholder image is invented |
 
 ## Quick start — registry (mock + stub train)
 
@@ -134,7 +137,7 @@ docker compose -f deploy/docker-compose.yml \
 | [`docs/ops/vision-gpu.md`](docs/ops/vision-gpu.md) | Ultralytics YOLO CUDA |
 | [`docs/ops/registry-s3.md`](docs/ops/registry-s3.md) | MinIO artifacts + ultralytics train |
 
-Products: `AI_CORE_MGMT_URL` (preferred) or process URLs + `AI_CORE_API_KEY`. Gateway live LLM/STT/TTS needs `GOOGLE_API_KEY`.
+Products: `AI_CORE_MGMT_URL` (preferred) or process URLs + `AI_CORE_API_KEY`. Gateway live LLM/STT/TTS/embeddings/images needs `GOOGLE_API_KEY`.
 
 ## Auth
 

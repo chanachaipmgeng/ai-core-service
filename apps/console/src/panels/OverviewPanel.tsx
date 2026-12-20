@@ -70,6 +70,7 @@ const LIVE_LABS = [
 const BFF_SURFACES = [
   { to: "/jobs", id: "jobs" as const, title: "Jobs", blurb: "Enqueue train, video, OCR, RAG, or stream and poll job_id" },
   { to: "/ocr", id: "ocr" as const, title: "OCR", blurb: "Text, PDF text layer, scanned PDF pages, and PNG/JPEG pixels" },
+  { to: "/images", id: "images" as const, title: "Images", blurb: "Nano Banana 3 generate and store for this project" },
   { to: "/rag", id: "rag" as const, title: "RAG", blurb: "Ingest and query this project's stored index" },
   { to: "/streams", id: "streams" as const, title: "Streams", blurb: "Register a source. Ingest stays off" },
   { to: "/guardrails", id: "guardrails" as const, title: "Guardrails", blurb: "Rule check and pre-promote eval" },

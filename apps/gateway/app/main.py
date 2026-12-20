@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import embeddings, health, llm, openai_chat, stt, tts
+from app.api.v1 import embeddings, health, images, llm, openai_chat, stt, tts
 from app.core.http_client import close_http_client
 from ai_core_common.observability import (
     METRICS_CONTENT_TYPE,
@@ -44,7 +44,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="AI Core Service",
     version="0.1.0",
-    description="Shared Phase 1 AI gateway: llm-gateway, tts-stt, embedding-service",
+    description="Shared Phase 1 AI gateway: llm-gateway, tts-stt, embedding-service, Nano Banana 3 images",
     lifespan=lifespan,
     **fastapi_kwargs(),
 )
@@ -71,6 +71,7 @@ app.include_router(openai_chat.router)
 app.include_router(stt.router)
 app.include_router(tts.router)
 app.include_router(embeddings.router)
+app.include_router(images.router)
 
 
 def run() -> None:

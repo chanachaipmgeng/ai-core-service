@@ -136,6 +136,36 @@ export class AiCoreClient {
     return res.json();
   }
 
+  async generateImage(
+    prompt: string,
+    opts: {
+      aspectRatio?: string;
+      imageSize?: string;
+      background?: "auto" | "opaque" | "transparent";
+      thinkingLevel?: "minimal" | "medium" | "high";
+      store?: boolean;
+      label?: string;
+      filename?: string;
+    } = {},
+  ): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.mgmtBaseUrl.replace(/\/$/, "")}/v1/core/images/generate`, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({
+        prompt,
+        aspectRatio: opts.aspectRatio,
+        imageSize: opts.imageSize ?? "1K",
+        background: opts.background ?? "auto",
+        thinkingLevel: opts.thinkingLevel ?? "medium",
+        store: opts.store ?? true,
+        label: opts.label ?? "",
+        filename: opts.filename,
+      }),
+    });
+    if (!res.ok) throw new Error(`generateImage ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
   async embed(
     texts: string[],
     taskType: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY" = "RETRIEVAL_DOCUMENT",

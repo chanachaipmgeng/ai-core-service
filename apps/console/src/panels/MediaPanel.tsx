@@ -23,6 +23,11 @@ const KINDS: { id: MediaKind; title: string; hint: string }[] = [
     title: "Face gallery",
     hint: "Ops face images for this project. Not enroll, 1:N search, or attendance.",
   },
+  {
+    id: "generated",
+    title: "Generated assets",
+    hint: "Nano Banana 3 images stored for this project. Development assets, not the product gallery.",
+  },
 ];
 
 export function MediaPanel() {
@@ -32,11 +37,11 @@ export function MediaPanel() {
   shellRef.current = shellProjectId;
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [projectId, setProjectId] = usePanelProject();
-  const [lists, setLists] = useState<Record<MediaKind, MediaImage[]>>({ dataset: [], gallery: [] });
+  const [lists, setLists] = useState<Record<MediaKind, MediaImage[]>>({ dataset: [], gallery: [], generated: [] });
   const [note, setNote] = useState(MEDIA_BOUNDARY);
   const [backend, setBackend] = useState("");
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [labels, setLabels] = useState<Record<MediaKind, string>>({ dataset: "", gallery: "" });
+  const [labels, setLabels] = useState<Record<MediaKind, string>>({ dataset: "", gallery: "", generated: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -56,19 +61,23 @@ export function MediaPanel() {
   const loadImages = useCallback(
     async (project: string) => {
       if (!project) {
-        setLists({ dataset: [], gallery: [] });
+        setLists({ dataset: [], gallery: [], generated: [] });
         setBackend("");
         return;
       }
-      const [dataset, gallery] = await Promise.all(
-        (["dataset", "gallery"] as const).map((kind) =>
+      const [dataset, gallery, generated] = await Promise.all(
+        (["dataset", "gallery", "generated"] as const).map((kind) =>
           mgmtJson<MediaList>(
             settings,
             `/v1/mgmt/media?project_id=${encodeURIComponent(project)}&kind=${kind}`,
           ),
         ),
       );
-      setLists({ dataset: dataset.items || [], gallery: gallery.items || [] });
+      setLists({
+        dataset: dataset.items || [],
+        gallery: gallery.items || [],
+        generated: generated.items || [],
+      });
       setNote(dataset.note || MEDIA_BOUNDARY);
       setBackend(dataset.artifactBackend || "");
     },
@@ -83,7 +92,7 @@ export function MediaPanel() {
     void loadImages(projectId).catch((error) => setErr(explain(error)));
   }, [loadImages, projectId]);
 
-  const previewKey = [...lists.dataset, ...lists.gallery].map((item) => item.imageId).join(",");
+  const previewKey = [...lists.dataset, ...lists.gallery, ...lists.generated].map((item) => item.imageId).join(",");
 
   useEffect(() => {
     if (!projectId) {
@@ -92,7 +101,7 @@ export function MediaPanel() {
     }
     let cancelled = false;
     const created: string[] = [];
-    const images = [...lists.dataset, ...lists.gallery];
+    const images = [...lists.dataset, ...lists.gallery, ...lists.generated];
     void (async () => {
       const next: Record<string, string> = {};
       for (const image of images) {
@@ -114,7 +123,7 @@ export function MediaPanel() {
       cancelled = true;
       for (const url of created) URL.revokeObjectURL(url);
     };
-  }, [lists.dataset, lists.gallery, previewKey, projectId, settings]);
+  }, [lists.dataset, lists.gallery, lists.generated, previewKey, projectId, settings]);
 
   async function upload(kind: MediaKind, file: File | undefined) {
     if (!projectId || !file) return;
@@ -194,7 +203,9 @@ export function MediaPanel() {
             </h2>
             <p className="hint">{section.hint}</p>
             <div className="field">
-              <label htmlFor={`label-${section.id}`}>{section.id === "gallery" ? "Person label" : "Class label"}</label>
+              <label htmlFor={`label-${section.id}`}>
+                {section.id === "gallery" ? "Person label" : section.id === "generated" ? "Asset label" : "Class label"}
+              </label>
               <input
                 id={`label-${section.id}`}
                 value={labels[section.id]}

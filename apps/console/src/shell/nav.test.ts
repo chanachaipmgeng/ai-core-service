@@ -19,6 +19,7 @@ describe("shell nav", () => {
     expect(shellLabel("face")).toBe("Face quality");
     expect(shellLabel("jobs")).toBe("Jobs");
     expect(shellLabel("ocr")).toBe("OCR");
+    expect(shellLabel("images")).toBe("Images");
     expect(shellLabel("rag")).toBe("RAG");
     expect(shellLabel("streams")).toBe("Streams");
     expect(shellLabel("guardrails")).toBe("Guardrails");

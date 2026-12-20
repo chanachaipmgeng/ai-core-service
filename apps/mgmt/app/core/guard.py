@@ -26,7 +26,7 @@ def is_upstream_call(path: str) -> bool:
     if len(parts) < 3 or parts[0] != "v1" or parts[1] != "core":
         return False
     # Local BFF services are not upstream process calls, so they do not move the breaker.
-    return parts[2] not in {"jobs", "ocr", "rag", "stream", "guardrails", "inference"}
+    return parts[2] not in {"jobs", "ocr", "rag", "stream", "guardrails", "inference", "images"}
 
 
 def presented_key(request: Request) -> str | None:

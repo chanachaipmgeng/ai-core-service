@@ -13,7 +13,21 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import cross_project, guardrails, health, inference, jobs, media, mgmt, ocr, ops, proxy, rag, stream
+from app.api.v1 import (
+    cross_project,
+    guardrails,
+    health,
+    images,
+    inference,
+    jobs,
+    media,
+    mgmt,
+    ocr,
+    ops,
+    proxy,
+    rag,
+    stream,
+)
 from app.core.controls import build_controls
 from app.core.guard import (
     BodyTooLargeError,
@@ -155,12 +169,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AI Core Management",
-    version="0.16.0",
+    version="0.17.0",
     description=(
         "Ops Console BFF: status, reverse proxy, async jobs, per-project limits, "
         "projects, audit, and project-scoped dataset and gallery images, plus OCR "
         "(text, PDF text layer, scanned PDF pages, PNG/JPEG), a per-project RAG index, "
-        "stream status, guardrails, and inference adapters"
+        "stream status, guardrails, inference adapters, and Nano Banana 3 generated images"
     ),
     lifespan=lifespan,
     **fastapi_kwargs(),
@@ -355,6 +369,7 @@ app.include_router(cross_project.router)
 app.include_router(jobs.router)
 app.include_router(jobs.mgmt_router)
 app.include_router(ocr.router)
+app.include_router(images.router)
 app.include_router(rag.router)
 app.include_router(stream.router)
 app.include_router(guardrails.router)

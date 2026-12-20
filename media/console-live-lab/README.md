@@ -11,5 +11,5 @@ Captured against local Docker stack (`:8092` console + `:8093` mgmt BFF).
 | `05-train-lab.png` | Train job create / poll / metrics |
 | `06-vision-detect.png` | Vision detect with boxes |
 
-Voice STT/LLM/TTS need `GOOGLE_API_KEY` on the gateway container for live Gemini;
+Voice STT/LLM/TTS and Nano Banana 3 images need `GOOGLE_API_KEY` on the gateway container for live Gemini;
 console falls back to browser `speechSynthesis` for speak when server TTS is unavailable.

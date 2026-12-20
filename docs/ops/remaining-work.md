@@ -1,7 +1,7 @@
 # งานที่เหลือ / Remaining work
 
-ตรวจกับโค้ดบน `main` (OpenAPI 0.16.0, 2026-12-13) รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี หรือยังไม่ได้ทดสอบบนเครื่องจริง  
-Checked against the code on `main` (OpenAPI 0.16.0, 2026-12-13). The items below are what the code still lacks, or what has not run on real hardware yet.
+ตรวจกับโค้ดบน `main` (OpenAPI 0.17.0, 2026-12-20) รายการด้านล่างคือสิ่งที่โค้ดยังไม่มี หรือยังไม่ได้ทดสอบบนเครื่องจริง  
+Checked against the code on `main` (OpenAPI 0.17.0, 2026-12-20). The items below are what the code still lacks, or what has not run on real hardware yet.
 
 ภาพของระบบที่รันอยู่: [`docs/system.md`](../system.md)  
 What is running now: [`docs/system.md`](../system.md).
@@ -16,6 +16,7 @@ Order: item 1 needs a scope decision first. Items 2–3 need a Kubernetes cluste
 **บริการ / Services**
 
 - Image OCR (PNG/JPEG, RapidOCR) และ scanned PDF (`pypdfium2` แล้ว RapidOCR)
+- Nano Banana 3 generate-and-store: gateway `POST /v1/images/generate`, BFF `POST /v1/core/images/generate`, media `kind=generated` (ADR-025). Live Gemini image calls have not been run on this machine yet
 - RAG ที่อยู่รอดหลังรีสตาร์ท (`fs` หรือ `postgres`) และ pgvector แบบเลือกเปิด (`RAG_VECTOR_BACKEND=pgvector`, ADR-022)
 - ทางไปกลับตัวแก้ป้ายภายนอก: `GET /v1/datasets/{id}/export`, `POST /v1/datasets/{id}/import` (ADR-019)
 - งานข้ามโปรเจกต์: `POST /v1/mgmt/copy` คัดลอก media และเอกสาร RAG (ADR-020)
@@ -132,7 +133,7 @@ Run the recipe in [`docs/ops/oneshot-runtime.md`](oneshot-runtime.md) on a host 
 **ตรวจเพิ่ม / Also check.** อิมเมจ GPU ทั้งสาม (`Dockerfile.*.gpu`) ยังไม่เคย build หลังย้ายโค้ดที่ใช้ร่วมกันไป `libs/ai_core_common` (เพิ่ม `COPY libs` และ `PYTHONPATH` แล้วแต่ยังไม่ได้ build) ให้ build และเช็คว่า `/ready`, `X-Request-Id` และ `/metrics` ทำงาน  
 The three GPU images have not been built since shared code moved to `libs/ai_core_common` (the `COPY libs` and `PYTHONPATH` lines are in, but untested). Build them and check `/ready`, `X-Request-Id`, and `/metrics`.
 
-**ค่าที่รออยู่ / Config already waiting.** `CORE_API_KEYS`, `GOOGLE_API_KEY` (เกตเวย์จะ 503 ที่ LLM/STT/TTS ถ้าไม่มี), `REGISTRY_S3_*` (ค่าเริ่มของ MinIO ในเอกสาร), และสี่ชื่อ GPU ในข้อ 4
+**ค่าที่รออยู่ / Config already waiting.** `CORE_API_KEYS`, `GOOGLE_API_KEY` (เกตเวย์จะ 503 ที่ LLM/STT/TTS/images ถ้าไม่มี), `REGISTRY_S3_*` (ค่าเริ่มของ MinIO ในเอกสาร), และสี่ชื่อ GPU ในข้อ 4
 
 ### 6. ให้ Triton infer ได้จริง และส่ง detect ผ่าน Triton / Triton live inference and routing detect through Triton
 

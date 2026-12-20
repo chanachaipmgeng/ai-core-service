@@ -96,7 +96,7 @@ prefix wins, else `DEFAULT_TOKEN_COST`). `X-Token-Cost` and a job's `tokens` can
 never lower it. A bad rule fails startup.
 
 ```env
-TOKEN_COST_RULES={"/v1/core/gateway/v1/llm":20,"/v1/core/jobs":10,"/v1/core/vision":2}
+TOKEN_COST_RULES={"/v1/core/gateway/v1/llm":20,"/v1/core/jobs":10,"/v1/core/vision":2,"/v1/core/images":40}
 ```
 
 ## Request size

@@ -20,7 +20,7 @@ docker compose -f deploy/docker-compose.yml \
 - API `:9000` · Console `:9001` (default `minioadmin` / `minioadmin`)
 - Registry env: `REGISTRY_BACKEND=s3`, `REGISTRY_S3_ENDPOINT=http://minio:9000`, `REGISTRY_REQUIRE_STORE=true`
 - Metadata index stays under `REGISTRY_DATA_DIR/index.json`; blobs at `s3://$BUCKET/blobs/{sha256}`
-- Ops dataset and gallery images use that same `blobs/{sha256}` key. The BFF reads `REGISTRY_BACKEND` and `REGISTRY_S3_*`. Image metadata is the ops store, not `index.json`. Set `REGISTRY_BACKEND=s3` in the environment so mgmt and registry agree (the minio overlay default applies to the registry service).
+- Ops dataset, gallery, and generated images use that same `blobs/{sha256}` key. The BFF reads `REGISTRY_BACKEND` and `REGISTRY_S3_*`. Image metadata is the ops store, not `index.json`. Set `REGISTRY_BACKEND=s3` in the environment so mgmt and registry agree (the minio overlay default applies to the registry service).
 
 ## GPU train overlay
 

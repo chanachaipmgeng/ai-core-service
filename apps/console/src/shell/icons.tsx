@@ -8,6 +8,7 @@ import {
   Database,
   FileText,
   FlaskConical,
+  Image,
   FolderKanban,
   Gauge,
   KeyRound,
@@ -88,6 +89,8 @@ export function panelIcon(id: PanelId, size = 16): ReactNode {
       return <ListChecks size={size} />;
     case "ocr":
       return <FileText size={size} />;
+    case "images":
+      return <Image size={size} />;
     case "rag":
       return <BookOpen size={size} />;
     case "streams":
@@ -121,6 +124,7 @@ export function panelTone(id: PanelId): BentoAccentTone {
       return "violet";
     case "jobs":
     case "ocr":
+    case "images":
     case "media":
       return "amber";
     case "guardrails":

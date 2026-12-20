@@ -72,7 +72,7 @@ def _require_project(request: Request, store: OpsStoreSurface, project_id: str) 
 def _kind(request: Request, value: str) -> str:
     kind = (value or "").strip().lower()
     if kind not in MEDIA_KINDS:
-        raise _fail(request, "bad_request", "kind must be dataset or gallery", 400)
+        raise _fail(request, "bad_request", "kind must be dataset, gallery, or generated", 400)
     return kind
 
 

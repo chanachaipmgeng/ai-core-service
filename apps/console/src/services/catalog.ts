@@ -15,6 +15,7 @@ export type PanelId =
   | "registry"
   | "jobs"
   | "ocr"
+  | "images"
   | "rag"
   | "streams"
   | "guardrails"
@@ -103,6 +104,7 @@ export const CONSOLE_PANELS: ConsolePanel[] = [
   { id: "registry", title: "Registry", path: "/registry", processId: "registry" },
   { id: "jobs", title: "Jobs", path: "/jobs", processId: null },
   { id: "ocr", title: "OCR", path: "/ocr", processId: null },
+  { id: "images", title: "Images", path: "/images", processId: null },
   { id: "rag", title: "RAG", path: "/rag", processId: null },
   { id: "streams", title: "Streams", path: "/streams", processId: null },
   { id: "guardrails", title: "Guardrails", path: "/guardrails", processId: null },

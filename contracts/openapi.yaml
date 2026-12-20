@@ -153,6 +153,59 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/chat/completions:
+    post:
+      tags: [llm]
+      summary: OpenAI-compatible chat completions (Gemini + optional tools)
+      description: |
+        Accepts an OpenAI Chat Completions body (`messages`, optional `tools`,
+        `tool_choice`, `temperature`, `max_tokens`, `stream`). Maps tools to
+        Gemini function declarations and returns `tool_calls` when the model
+        asks to invoke a function. Hermes and other OpenAI clients use this
+        path through the BFF as `/v1/core/gateway/v1/chat/completions`.
+        503 when GOOGLE_API_KEY is unset. Does not invent a completion.
+      operationId: openaiChatCompletions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  minItems: 1
+                tools:
+                  type: array
+                stream:
+                  type: boolean
+                model:
+                  type: string
+                temperature:
+                  type: number
+                max_tokens:
+                  type: integer
+      responses:
+        "200":
+          description: OpenAI chat.completion JSON, or text/event-stream when stream=true
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /v1/stt:
     post:
       tags: [stt]

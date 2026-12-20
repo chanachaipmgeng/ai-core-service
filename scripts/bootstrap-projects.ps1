@@ -34,6 +34,12 @@ $Catalog = @(
         Name      = 'AI Vision (IVAP)'
         Scopes    = @('gateway', 'face', 'vision', 'registry', 'stream', 'guardrails')
         EnvFile   = Join-Path $WorkspaceRoot 'AI_VISION\.env.ai-core'
+    },
+    @{
+        ProjectId = 'multi-agent'
+        Name      = 'Enterprise Multi-Agent Workspace'
+        Scopes    = @('gateway')
+        EnvFile   = Join-Path $WorkspaceRoot 'multi-agent\.env.ai-core'
     }
 )
 

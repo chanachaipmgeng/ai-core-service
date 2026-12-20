@@ -110,6 +110,7 @@ $projectFiles = @{
     'mytask'         = Join-Path $WorkspaceRoot 'myTask\.env.ai-core'
     'sentinelvision' = Join-Path $WorkspaceRoot 'SentinelVision\.env.ai-core'
     'ai-vision'      = Join-Path $WorkspaceRoot 'AI_VISION\.env.ai-core'
+    'multi-agent'    = Join-Path $WorkspaceRoot 'multi-agent\.env.ai-core'
 }
 $keys = @{}
 foreach ($p in $projectFiles.Keys) {
@@ -348,7 +349,7 @@ $usageRes = Invoke-HttpRaw -Method 'GET' -Uri "$MgmtUrl/v1/mgmt/usage" -Headers 
 $auditRes = Invoke-HttpRaw -Method 'GET' -Uri "$MgmtUrl/v1/mgmt/audit?limit=50" -Headers $adminHeaders
 if ($usageRes.Status -eq 200 -and $auditRes.Status -eq 200) {
     $seenProjects = @($usageRes.Body.items | ForEach-Object { $_.projectId })
-    $expected = @('ai-portfolio', 'mytask', 'sentinelvision', 'ai-vision')
+    $expected = @('ai-portfolio', 'mytask', 'sentinelvision', 'ai-vision', 'multi-agent')
     $missing = @($expected | Where-Object { $seenProjects -notcontains $_ })
     if ($missing.Count -eq 0) {
         Add-Check 'Governance.UsageAndAudit' 'PASS' ("usage tracked for all 4 projects; audit_items={0}" -f @($auditRes.Body.items).Count)

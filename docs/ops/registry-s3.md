@@ -35,6 +35,7 @@ docker compose -f deploy/docker-compose.yml \
 |---|---|---|
 | `TRAIN_BACKEND` | `ultralytics` | CI keeps `stub` |
 | `TRAIN_DEVICE` | `0` | Ultralytics device id / `cuda:0` |
+| base weights | `/models/yolov8n.pt` | A bare name such as `yolov8n.pt` resolves to the image file under `/models` before Ultralytics tries to download |
 | `TRAIN_REQUIRE_ENGINE` | `true` | `/ready` 503 if ultralytics missing |
 | `TRAIN_AUTO_REGISTER` | `true` | Writes weights into the store |
 | `TRAIN_MAX_ATTEMPTS` | `3` | Total attempts per job. A failed run is retried; config errors (missing dataset, bad yaml) are not (ADR-023) |

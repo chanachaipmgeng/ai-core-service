@@ -7,8 +7,31 @@ from pathlib import Path
 from app.services.registry.train_runner import (
     StubTrainRunner,
     UltralyticsTrainRunner,
+    _resolve_base_weights,
     get_runner,
 )
+
+
+def test_resolve_base_weights_prefers_existing_file(tmp_path: Path):
+    weight = tmp_path / "custom.pt"
+    weight.write_bytes(b"pt")
+    assert _resolve_base_weights(str(weight)) == str(weight)
+
+
+def test_resolve_base_weights_uses_models_dir(tmp_path: Path, monkeypatch):
+    models = tmp_path / "models"
+    models.mkdir()
+    weight = models / "yolov8n.pt"
+    weight.write_bytes(b"pt")
+
+    def fake_path(value):
+        text = str(value)
+        if text == "/models" or text.startswith("/models/") or text.startswith("/models\\"):
+            return Path(str(models) + text[len("/models") :])
+        return Path(value)
+
+    monkeypatch.setattr("app.services.registry.train_runner.Path", fake_path)
+    assert _resolve_base_weights("yolov8n.pt") == str(weight)
 
 
 def test_get_runner_defaults_to_stub():

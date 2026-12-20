@@ -12,6 +12,17 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def _resolve_base_weights(base: str) -> str:
+    """Prefer an explicit file, then the image-bundled ``/models`` weight."""
+    candidate = Path(base)
+    if candidate.is_file():
+        return str(candidate)
+    bundled = Path("/models") / candidate.name
+    if bundled.is_file():
+        return str(bundled)
+    return base
+
+
 class TrainRunner(ABC):
     @abstractmethod
     def run(self, job: dict[str, Any], *, work_dir: Path) -> dict[str, Any]:
@@ -111,7 +122,7 @@ class UltralyticsTrainRunner(TrainRunner):
         data_yaml = self._resolve_dataset(dataset, work_dir)
         epochs = int(job.get("epochs") or 1)
         imgsz = int(job.get("imgsz") or 640)
-        base = job.get("baseVersion") or "yolov8n.pt"
+        base = _resolve_base_weights(str(job.get("baseVersion") or "yolov8n.pt"))
         device = str(job.get("device") or self.device or "cpu")
         resume_from = job.get("resumeFrom")
         resuming = bool(resume_from) and Path(str(resume_from)).is_file()

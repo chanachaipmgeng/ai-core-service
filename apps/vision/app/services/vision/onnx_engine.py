@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import logging
-import threading
 from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
 
 from app.services.vision.mock_engine import _filter_dets
+from app.services.vision.model_cache import LoadedModelCache
 from app.services.vision.path_utils import resolve_model_path
 
 logger = logging.getLogger(__name__)
@@ -92,6 +92,7 @@ class OnnxVisionEngine:
         nms_threshold: float = 0.45,
         imgsz: int = 640,
         providers: Optional[list[str]] = None,
+        max_loaded_models: int = 3,
     ) -> None:
         self.device = device or "cpu"
         self.default_model = default_model or "yolov8n"
@@ -100,47 +101,44 @@ class OnnxVisionEngine:
         self._nms_threshold = float(nms_threshold)
         self._imgsz = int(imgsz)
         self._providers = providers or ["CPUExecutionProvider"]
-        self._session = None
-        self._input_name: Optional[str] = None
-        self._output_names: list[str] = []
-        self._loaded_path: Optional[str] = None
-        self._loaded = False
-        self._lock = threading.Lock()
-        self._load_error: Optional[str] = None
+        self._models = LoadedModelCache(max_loaded_models)
 
     @property
     def loaded(self) -> bool:
-        return self._loaded
+        return len(self._models) > 0
 
     @property
     def model_id(self) -> str:
-        if self._loaded_path:
-            return Path(self._loaded_path).stem
-        return self.default_model
+        """The default model while it is loaded, else the most recently used one."""
+        stems = [Path(key).stem for key in self._models.keys()]
+        if not stems or Path(self.default_model).stem in stems:
+            return self.default_model
+        return stems[-1]
 
     def load(self, model_id: str | None = None) -> None:
-        import onnxruntime as ort
+        self._get_session(model_id)
 
+    def _get_session(self, model_id: str | None) -> Any:
         mid = (model_id or self.default_model).strip() or self.default_model
         path = resolve_model_path(self.models_dir, mid, extensions=(".onnx",))
-        if not path.is_file():
-            self._load_error = f"missing_model:{path}"
-            self._loaded = False
-            raise FileNotFoundError(self._load_error)
 
-        with self._lock:
-            avail = set(ort.get_available_providers())
-            wanted = [p for p in self._providers if p in avail] or ["CPUExecutionProvider"]
-            opts = ort.SessionOptions()
-            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            sess = ort.InferenceSession(str(path), sess_options=opts, providers=wanted)
-            self._session = sess
-            self._input_name = sess.get_inputs()[0].name
-            self._output_names = [o.name for o in sess.get_outputs()]
-            self._loaded_path = str(path)
-            self._loaded = True
-            self._load_error = None
-            logger.info("ONNX YOLO loaded path=%s providers=%s", path, sess.get_providers())
+        def prepare() -> Path:
+            if not path.is_file():
+                raise FileNotFoundError(f"missing_model:{path}")
+            return path
+
+        return self._models.get(str(path), prepare=prepare, place=self._open_session)
+
+    def _open_session(self, path: Path) -> Any:
+        import onnxruntime as ort
+
+        avail = set(ort.get_available_providers())
+        wanted = [p for p in self._providers if p in avail] or ["CPUExecutionProvider"]
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        sess = ort.InferenceSession(str(path), sess_options=opts, providers=wanted)
+        logger.info("ONNX YOLO loaded path=%s providers=%s", path, sess.get_providers())
+        return sess
 
     def list_models(self) -> list[dict[str, Any]]:
         root = Path(self.models_dir)
@@ -172,25 +170,19 @@ class OnnxVisionEngine:
             )
         return found
 
-    def _ensure(self, model_id: str | None) -> None:
-        mid = (model_id or self.default_model).strip() or self.default_model
-        want = resolve_model_path(self.models_dir, mid, extensions=(".onnx",))
-        if self._session is None or self._loaded_path != str(want):
-            self.load(mid)
-
     def _predict_frame(
         self,
+        session: Any,
         frame: np.ndarray,
         *,
         confidence: float,
         iou: float,
         imgsz: int,
     ) -> list[dict[str, Any]]:
-        assert self._session is not None and self._input_name
         img, ratio, (dw, dh) = _letterbox(frame, imgsz)
         blob = img[:, :, ::-1].astype(np.float32) / 255.0
         blob = np.transpose(blob, (2, 0, 1))[None, ...]
-        outputs = self._session.run(self._output_names, {self._input_name: blob})
+        outputs = session.run(None, {session.get_inputs()[0].name: blob})
         pred = outputs[0]
         if pred.ndim == 3:
             pred = pred[0]
@@ -249,11 +241,11 @@ class OnnxVisionEngine:
         frame = _decode_bgr(image_bytes)
         h, w = frame.shape[:2]
         mid = (model_id or self.default_model).strip() or self.default_model
-        self._ensure(mid)
+        session = self._get_session(mid)
         conf = self._confidence if confidence is None else float(confidence)
         nms = self._nms_threshold if iou is None else float(iou)
         size = self._imgsz if imgsz is None else int(imgsz)
-        dets = _filter_dets(self._predict_frame(frame, confidence=conf, iou=nms, imgsz=size), classes)
+        dets = _filter_dets(self._predict_frame(session, frame, confidence=conf, iou=nms, imgsz=size), classes)
         return {"width": int(w), "height": int(h), "modelId": mid, "detections": dets}
 
     def detect_batch(

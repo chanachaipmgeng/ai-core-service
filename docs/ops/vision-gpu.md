@@ -30,6 +30,7 @@ Full stack: see [`oneshot-runtime.md`](./oneshot-runtime.md).
 
 `POST /v1/vision/reload` drops the cached engine after materialize. Triton YOLO remains a **stub** (`VISION_TRITON_URL` set → no-op fallthrough to local engine).
 | `VISION_REQUIRE_MODEL` | `true` | `/ready` → **503** until load succeeds |
+| `VISION_MAX_LOADED_MODELS` | `3` | Models kept loaded at once. A cascade that alternates two models needs at least 2, or every switch reads weights again. The least recently used is evicted; lower it if GPU memory runs out |
 | `VISION_ALLOW_CPU_FALLBACK` | `false` | Fail instead of silent CPU |
 | `CORE_API_KEYS` | (required) | Same as products `AI_CORE_API_KEY` |
 

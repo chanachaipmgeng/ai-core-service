@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     vision_confidence: float = 0.5
     vision_nms_threshold: float = 0.45
     vision_imgsz: int = 640
+    # Models kept loaded at once (least recently used is evicted). Each one holds GPU memory.
+    vision_max_loaded_models: int = 3
     vision_gpu_workers: int = 1
     vision_gpu_queue_size: int = 64
     # Dynamic batching of single-frame POST /v1/vision/detect calls. 1 = off (one frame per

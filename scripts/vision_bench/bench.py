@@ -122,7 +122,7 @@ def train(args: argparse.Namespace) -> Path:
         shutil.copyfile(model.trainer.best, best)
         return best
 
-    model = rfdetr_class(args.size)(**({"pretrain_weights": args.weights} if args.weights else {}))
+    model = rfdetr_class(args.size)(**({"pretrain_weights": local_path(args.weights)} if args.weights else {}))
     run = args.out / "run"
     model.train(
         dataset_dir=str(args.data),
@@ -138,6 +138,12 @@ def train(args: argparse.Namespace) -> Path:
     )
     shutil.copyfile(run / "checkpoint_best_total.pth", best)
     return best
+
+
+def local_path(weights: str) -> str:
+    """RF-DETR looks up a bare file name in its own cache, so hand it an absolute path."""
+    path = Path(weights)
+    return str(path.resolve()) if path.is_file() else weights
 
 
 def rfdetr_class(size: str) -> Any:
@@ -167,7 +173,9 @@ def yolo_predictor(args: argparse.Namespace) -> Callable[[Any], list[Detection]]
 
 
 def rfdetr_predictor(args: argparse.Namespace) -> Callable[[Any], list[Detection]]:
-    model = rfdetr_class(args.size)(pretrain_weights=args.weights, device=args.device)
+    native = rfdetr_class(args.size)(pretrain_weights=local_path(args.weights), device=args.device)
+    # Inference-only copy, not compiled: YOLO also runs as plain PyTorch, so the timing is like for like.
+    model = native.inference(compile=False)
 
     def predict(rgb: Any) -> list[Detection]:
         found = model.predict(rgb, threshold=MIN_SCORE, include_source_image=False)

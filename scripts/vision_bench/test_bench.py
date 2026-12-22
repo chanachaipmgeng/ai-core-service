@@ -69,3 +69,12 @@ def test_prepare_refuses_to_mix_into_an_existing_dataset(tmp_path: Path) -> None
     (tmp_path / "keep.txt").write_text("x", encoding="utf-8")
     with pytest.raises(SystemExit, match="not empty"):
         bench.prepare(tmp_path, tmp_path, CLASSES)
+
+
+def test_existing_weights_become_absolute_and_release_names_pass_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("best.pth").write_bytes(b"x")
+    assert bench.local_path("best.pth") == str((tmp_path / "best.pth").resolve())
+    assert bench.local_path("rf-detr-nano.pth") == "rf-detr-nano.pth"

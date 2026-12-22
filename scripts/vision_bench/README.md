@@ -41,6 +41,9 @@ the GPU runs out of memory; RF-DETR accumulates gradients back to an effective b
 ## Reading the result
 
 - `AP50.head` matters most: a missed bare head is a missed alert.
+- RF-DETR needs enough epochs. Its class head starts from COCO rows, so `helmet` scores 0 after one
+  short epoch while `head` does not. Check that the curve has flattened before comparing.
+- Latency is plain PyTorch for both. ONNX, TensorRT or Triton will change both numbers.
 - Compare latency only between runs on the same device with nothing else using it.
 - `yolov8n` at 640 px and RF-DETR nano at 384 px are each engine's smallest default. For a closer
   match on size, also run `yolov8s.pt` and `--size small`.

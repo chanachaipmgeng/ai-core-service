@@ -19,7 +19,13 @@ format, published as CC0 1.0. Classes used: `helmet`, `head` (no helmet).
 - There is no vest class, no forklift, and no Thai site. The result chooses an engine; it does not
   replace testing on real factory cameras.
 
-## Run
+## Run on Google Colab
+
+[Open the notebook in Colab](https://colab.research.google.com/github/chanachaipmgeng/ai-core-service/blob/main/scripts/vision_bench/colab.ipynb),
+pick a GPU runtime, and choose Run all. Checkpoints go to your Google Drive, so running it again
+after a disconnect continues the same training.
+
+## Run on your own machine
 
 Needs an NVIDIA GPU. Use a separate virtualenv: these packages are not service dependencies.
 
@@ -35,8 +41,12 @@ python bench.py eval --engine yolo --weights runs/yolo/best.pt --data data --out
 python bench.py eval --engine rfdetr --size nano --weights runs/rfdetr/best.pth --data data --out rfdetr.json
 ```
 
-Install the CUDA build of torch first if `torch.cuda.is_available()` is false. Lower `--batch` if
-the GPU runs out of memory; RF-DETR accumulates gradients back to an effective batch of 16.
+Install the CUDA build of torch first if `torch.cuda.is_available()` is false.
+
+- Running `train` again with the same `--out` continues an interrupted run from its last saved
+  checkpoint (every 10 minutes, see `--save-minutes`). Use a new `--out` to start over.
+- RAM runs out: lower `--workers` (0 is allowed).
+- GPU memory runs out: lower `--batch`. RF-DETR accumulates gradients back to an effective batch of 16.
 
 ## Reading the result
 

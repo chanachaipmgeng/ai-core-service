@@ -150,8 +150,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: pip install pip-audit==2.10.1
-      - run: pip-audit -r requirements.txt --progress-spinner off
-      - run: pip-audit -r apps/mgmt/requirements.txt --progress-spinner off
+      # CVE-2026-137940 (pillow 13.0.0, ImageMath integer divide crash) has no fixed release and
+      # this repo does not use ImageMath. Drop the ignore once Pillow ships a fix.
+      - run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
+      - run: pip-audit -r apps/mgmt/requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
 
   images:
     # Build only (no push). GPU images are left out: they need CUDA base images and large wheels.

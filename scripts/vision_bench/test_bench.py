@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import zipfile
 from pathlib import Path
 
 import bench
@@ -78,3 +80,38 @@ def test_existing_weights_become_absolute_and_release_names_pass_through(
     Path("best.pth").write_bytes(b"x")
     assert bench.local_path("best.pth") == str((tmp_path / "best.pth").resolve())
     assert bench.local_path("rf-detr-nano.pth") == "rf-detr-nano.pth"
+
+
+def _checkpoint(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("data", text)
+
+
+def _read(path: Path) -> str:
+    with zipfile.ZipFile(path) as z:
+        return z.read("data").decode()
+
+
+def test_a_checkpoint_cut_short_is_replaced_by_the_saved_one(tmp_path: Path) -> None:
+    run, saved, names = tmp_path / "run", tmp_path / "saved", ("last.pt",)
+    with bench.checkpoints(run, saved, names, minutes=60):
+        assert not (run / "last.pt").exists()
+        _checkpoint(run / "last.pt", "epoch 3")
+    (run / "last.pt").write_bytes(b"")  # the machine stopped during the next write
+
+    with bench.checkpoints(run, saved, names, minutes=60):
+        assert _read(run / "last.pt") == "epoch 3"
+
+
+def test_a_half_written_checkpoint_never_overwrites_a_good_one(tmp_path: Path) -> None:
+    run, saved = tmp_path / "run", tmp_path / "saved"
+    _checkpoint(run / "last.pt", "epoch 3")
+    bench.save_checkpoints(run, saved, ("last.pt",))
+    whole = (run / "last.pt").read_bytes()
+    (run / "last.pt").write_bytes(whole[: len(whole) // 2])
+    os.utime(run / "last.pt", (4e9, 4e9))
+
+    bench.save_checkpoints(run, saved, ("last.pt",))
+
+    assert _read(saved / "last.pt") == "epoch 3"

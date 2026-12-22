@@ -37,6 +37,9 @@ echo "== mgmt tests =="
 CORE_API_KEYS=test-mgmt-key PYTHONPATH=apps/mgmt:libs \
   python3 -m pytest apps/mgmt/tests -q -o pythonpath="apps/mgmt libs"
 
+echo "== vision benchmark tests =="
+python3 -m pytest scripts/vision_bench -q -o pythonpath="scripts/vision_bench"
+
 if [[ -f apps/console/package.json ]]; then
   echo "== console unit tests =="
   (

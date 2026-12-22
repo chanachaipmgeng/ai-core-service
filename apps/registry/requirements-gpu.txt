@@ -2,5 +2,5 @@
 # Install torch from the CUDA index in the Dockerfile (not from PyPI CPU wheels).
 numpy>=2.5.5
 opencv-python-headless>=5.1.0.95
-ultralytics>=8.4.235
-boto3>=1.44.23
+ultralytics>=8.4.249
+boto3>=1.45.5

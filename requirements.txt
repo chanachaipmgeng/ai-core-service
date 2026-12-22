@@ -4,13 +4,13 @@ httpx>=0.27.0
 psycopg[binary]>=3.3.10
 psycopg-pool>=3.3.4,<4
 # Traces when OTEL_EXPORTER_OTLP_ENDPOINT is set; off otherwise (libs/ai_core_common/tracing.py).
-opentelemetry-sdk>=1.46.1,<2
-opentelemetry-exporter-otlp-proto-http>=1.46.1,<2
-opentelemetry-instrumentation-httpx>=0.67b1
+opentelemetry-sdk>=1.46.2,<2
+opentelemetry-exporter-otlp-proto-http>=1.46.2,<2
+opentelemetry-instrumentation-httpx>=0.67b2
 pydantic>=2.9.0
 pydantic-settings>=2.6.0
 python-multipart>=0.0.12
-pypdf>=7.3.1,<8
+pypdf>=7.4.2,<8
 # CPU page rasterizer for scanned PDFs (PDFium wheel). No GPU, no poppler.
 pypdfium2>=5.15.2,<6
 numpy>=1.26.0

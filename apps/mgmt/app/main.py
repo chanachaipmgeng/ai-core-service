@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import (
     cross_project,
+    provider_keys,
     guardrails,
     health,
     images,
@@ -91,6 +92,10 @@ def mgmt_production_problems(settings: Settings, keys: KeyDirectory) -> list[str
     url = settings.ops_database_url or ""
     if backend == "postgres" and any(f":{pw}@" in url for pw in DEFAULT_DB_PASSWORDS):
         problems.append("OPS_DATABASE_URL uses a default Postgres password")
+    if not settings.provider_keys_secret.strip():
+        problems.append("PROVIDER_KEYS_SECRET must be set so stored provider keys use a dedicated secret")
+    elif len(settings.provider_keys_secret.strip()) < 32:
+        problems.append("PROVIDER_KEYS_SECRET must be at least 32 characters")
     if settings.job_webhook_allow_private:
         problems.append("JOB_WEBHOOK_ALLOW_PRIVATE must be false in production")
     for process, upstream_url in settings.process_urls().items():
@@ -366,6 +371,7 @@ app.include_router(mgmt.router)
 app.include_router(ops.router)
 app.include_router(media.router)
 app.include_router(cross_project.router)
+app.include_router(provider_keys.router)
 app.include_router(jobs.router)
 app.include_router(jobs.mgmt_router)
 app.include_router(ocr.router)

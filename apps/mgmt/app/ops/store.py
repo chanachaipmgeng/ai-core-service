@@ -155,6 +155,16 @@ class OpsStoreSurface(Protocol):
 
     def get_guardrail_eval(self, project_id: str, model_key: str, version: str) -> dict | None: ...
 
+    # Upstream provider keys (ADR-026). Rows carry ciphertext only; services/provider_keys.py
+    # encrypts and decrypts. Ordered by provider, then priority.
+    def list_provider_keys(self) -> list[dict]: ...
+
+    def add_provider_key(self, row: dict) -> dict: ...
+
+    def update_provider_key(self, key_id: str, changes: dict) -> dict | None: ...
+
+    def delete_provider_key(self, key_id: str) -> dict | None: ...
+
 
 def assemble_gpu_snapshot(reported: list[dict]) -> dict:
     """GPU snapshot from reported workers. The host adds no invented NVIDIA metrics."""
@@ -216,6 +226,7 @@ class OpsStore:
         self._media: dict[str, dict] = {}
         self._streams: dict[str, dict] = {}
         self._evals: dict[str, dict] = {}
+        self._provider_keys: dict[str, dict] = {}
         if path is not None:
             self._load()
 
@@ -500,6 +511,35 @@ class OpsStore:
             row = self._evals.get(_eval_key(project_id, model_key, version))
             return dict(row) if row else None
 
+    def list_provider_keys(self) -> list[dict]:
+        with self._lock:
+            rows = [dict(row) for row in self._provider_keys.values()]
+        rows.sort(key=provider_key_order)
+        return rows
+
+    def add_provider_key(self, row: dict) -> dict:
+        with self._lock:
+            self._provider_keys[str(row["keyId"])] = dict(row)
+            self._persist()
+            return dict(row)
+
+    def update_provider_key(self, key_id: str, changes: dict) -> dict | None:
+        with self._lock:
+            row = self._provider_keys.get(key_id)
+            if row is None:
+                return None
+            row.update(changes)
+            row["updatedAt"] = _utcnow()
+            self._persist()
+            return dict(row)
+
+    def delete_provider_key(self, key_id: str) -> dict | None:
+        with self._lock:
+            row = self._provider_keys.pop(key_id, None)
+            if row is not None:
+                self._persist()
+            return dict(row) if row else None
+
     def _load(self) -> None:
         path = self.path
         if path is None or not path.is_file():
@@ -530,6 +570,8 @@ class OpsStore:
         evals = data.get("guardrailEvals") or {}
         self._streams = {str(sid): dict(row) for sid, row in streams.items()} if isinstance(streams, dict) else {}
         self._evals = {str(key): dict(row) for key, row in evals.items()} if isinstance(evals, dict) else {}
+        pkeys = data.get("providerKeys") or {}
+        self._provider_keys = {str(k): dict(row) for k, row in pkeys.items()} if isinstance(pkeys, dict) else {}
 
     def _persist(self) -> None:
         path = self.path
@@ -545,6 +587,7 @@ class OpsStore:
             "media": self._media,
             "streams": self._streams,
             "guardrailEvals": self._evals,
+            "providerKeys": self._provider_keys,
         }
         blob = json.dumps(payload, indent=2, sort_keys=True)
         tmp = path.with_suffix(".json.tmp")
@@ -560,12 +603,17 @@ class OpsStore:
                     "keys": self._keys,
                     "audit": self._audit,
                     "media": self._media,
+                    "providerKeys": self._provider_keys,
                 },
                 ensure_ascii=False,
             )
         else:
             blob = self.path.read_text(encoding="utf-8")
         return secret in blob
+
+
+def provider_key_order(row: dict) -> tuple:
+    return (str(row.get("provider") or ""), int(row.get("priority") or 0), str(row.get("createdAt") or ""))
 
 
 def _eval_key(project_id: str, model_key: str, version: str) -> str:

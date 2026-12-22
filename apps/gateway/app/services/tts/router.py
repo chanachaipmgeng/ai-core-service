@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.core.settings import get_settings
+from app.services.provider_keys import has_key
 from app.services.tts.elevenlabs import elevenlabs_available, synthesize_speech_elevenlabs
 from app.services.tts.gemini import synthesize_speech as synthesize_speech_gemini
 
@@ -43,7 +44,7 @@ async def synthesize(
     for name in order:
         last_provider = name
         if name == "gemini":
-            if not settings.google_api_key.strip():
+            if not has_key("google"):
                 continue
             audio, mime, provider = await _gemini()
         else:

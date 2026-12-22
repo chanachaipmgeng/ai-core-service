@@ -14,6 +14,7 @@ import { ProjectsPanel } from "./panels/ProjectsPanel";
 import { RagPanel } from "./panels/RagPanel";
 import { RegistryPanel } from "./panels/RegistryPanel";
 import { SettingsPanel } from "./panels/SettingsPanel";
+import { ProviderKeysPanel } from "./panels/ProviderKeysPanel";
 import { StreamsPanel } from "./panels/StreamsPanel";
 import { TrainPanel } from "./panels/TrainPanel";
 import { UsagePanel } from "./panels/UsagePanel";
@@ -30,6 +31,7 @@ export function App() {
           <Route element={<OpsShell />}>
             <Route index element={<OverviewPanel />} />
             <Route path="projects" element={<ProjectsPanel />} />
+            <Route path="provider-keys" element={<ProviderKeysPanel />} />
             <Route path="gateway" element={<GatewayPanel />} />
             <Route path="playground" element={<PlaygroundPanel />} />
             <Route path="face" element={<FacePanel />} />

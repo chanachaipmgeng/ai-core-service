@@ -8,6 +8,7 @@ import httpx
 
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.provider_keys import current_key, has_key, uses_keys
 
 logger = logging.getLogger(__name__)
 
@@ -17,9 +18,10 @@ _DEFAULT_MODEL = "eleven_multilingual_v2"
 
 def elevenlabs_available() -> bool:
     settings = get_settings()
-    return bool(settings.elevenlabs_api_key.strip() and settings.elevenlabs_voice_id.strip())
+    return bool(has_key("elevenlabs") and settings.elevenlabs_voice_id.strip())
 
 
+@uses_keys("elevenlabs")
 async def synthesize_speech_elevenlabs(
     text: str,
     locale: str,
@@ -27,7 +29,7 @@ async def synthesize_speech_elevenlabs(
     voice_id: str | None = None,
 ) -> tuple[bytes, str] | None:
     settings = get_settings()
-    api_key = settings.elevenlabs_api_key.strip()
+    api_key = current_key("elevenlabs")
     resolved_voice = (voice_id or settings.elevenlabs_voice_id or "").strip()
     if not api_key or not resolved_voice:
         return None

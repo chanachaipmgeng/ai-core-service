@@ -6,6 +6,7 @@ import logging
 
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.provider_keys import current_key, has_key, uses_keys
 from app.services.embeddings.local import embed_text as embed_text_local
 
 logger = logging.getLogger(__name__)
@@ -19,10 +20,10 @@ def embedding_provider() -> str:
     settings = get_settings()
     provider = (settings.embedding_provider or "auto").strip().lower()
     if provider == "google":
-        return "google" if settings.google_api_key else "local"
+        return "google" if has_key("google") else "local"
     if provider == "local":
         return "local"
-    return "google" if settings.google_api_key else "local"
+    return "google" if has_key("google") else "local"
 
 
 def embedding_dimensions() -> int:
@@ -42,7 +43,7 @@ async def embed_texts(
     if provider == "google":
         settings = get_settings()
         # Configured google must not silent-fallback to 64-d local.
-        if (settings.embedding_provider or "").strip().lower() == "google" and not settings.google_api_key:
+        if (settings.embedding_provider or "").strip().lower() == "google" and not has_key("google"):
             raise RuntimeError("GOOGLE_API_KEY required when EMBEDDING_PROVIDER=google")
         try:
             vectors = await _embed_google(texts, task_type=task_type)
@@ -60,13 +61,14 @@ async def embed_texts(
     return vectors, "local", "local-hash-64", LOCAL_EMBEDDING_DIM
 
 
+@uses_keys("google")
 async def _embed_google(
     texts: list[str],
     *,
     task_type: str = "RETRIEVAL_DOCUMENT",
 ) -> list[list[float]]:
     settings = get_settings()
-    api_key = settings.google_api_key
+    api_key = current_key("google")
     model = settings.embedding_model or GOOGLE_EMBEDDING_MODEL
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:batchEmbedContents"
     resolved_task = (

@@ -429,9 +429,24 @@ def test_production_starts_when_configured(monkeypatch: pytest.MonkeyPatch):
         "PROXY_API_KEY": STRONG_PROXY_KEY,
         "CORS_ALLOW_ORIGINS": "https://console.example.com",
         "PROJECT_API_KEYS": "",
+        "PROVIDER_KEYS_SECRET": "provider-keys-secret-for-production-0123456789",
     }
     with mgmt_client(monkeypatch, **env) as client:
         assert client.get("/health").status_code == 200
+
+
+def test_production_refuses_a_missing_provider_keys_secret(monkeypatch: pytest.MonkeyPatch):
+    env = {
+        "APP_ENV": "production",
+        "CORE_API_KEYS": STRONG_CLIENT_KEY,
+        "PROXY_API_KEY": STRONG_PROXY_KEY,
+        "CORS_ALLOW_ORIGINS": "https://console.example.com",
+        "PROJECT_API_KEYS": "",
+        "PROVIDER_KEYS_SECRET": "",
+    }
+    with pytest.raises(RuntimeError, match="PROVIDER_KEYS_SECRET"):
+        with mgmt_client(monkeypatch, **env):
+            pass
 
 
 def test_base_problems_are_empty_outside_production():

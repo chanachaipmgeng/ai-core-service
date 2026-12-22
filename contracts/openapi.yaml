@@ -2558,6 +2558,162 @@ paths:
           $ref: "#/components/responses/MgmtError"
         "413":
           $ref: "#/components/responses/MgmtError"
+  /v1/mgmt/provider-keys:
+    get:
+      tags: [mgmt]
+      summary: List upstream provider keys (masked) and the provider catalog
+      description: |
+        ADR-026. Service X-API-Key. Keys are shown as the last four characters only; the
+        ciphertext and the raw key are never returned. Rows are ordered by provider, then priority.
+      operationId: listProviderKeys
+      servers:
+        - url: http://localhost:8093
+      responses:
+        "200":
+          description: Providers and masked keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderKeyList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [mgmt]
+      summary: Store a provider key (encrypted at rest)
+      description: |
+        ADR-026. Service X-API-Key. The key is Fernet-encrypted under PROVIDER_KEYS_SECRET and
+        returned masked. The same key twice for one provider is 409. The gateway picks it up
+        within PROVIDER_KEYS_TTL_SECONDS. One audit row (no key material) on the service project.
+      operationId: addProviderKey
+      servers:
+        - url: http://localhost:8093
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderKeyCreate"
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderKey"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/MgmtError"
+  /v1/mgmt/provider-keys/resolve:
+    get:
+      tags: [mgmt]
+      summary: Raw enabled provider keys for the gateway
+      description: |
+        ADR-026. Accepts only the key this BFF sends upstream (PROXY_API_KEY, else the first
+        CORE_API_KEYS entry), which the gateway holds as PROVIDER_KEYS_API_KEY. Client keys get 401.
+        Keys are listed per provider in priority order; disabled and undecryptable rows are left out.
+      operationId: resolveProviderKeys
+      servers:
+        - url: http://localhost:8093
+      responses:
+        "200":
+          description: Raw keys per provider
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+        "401":
+          $ref: "#/components/responses/MgmtError"
+  /v1/mgmt/provider-keys/{key_id}:
+    patch:
+      tags: [mgmt]
+      summary: Change a provider key's label, priority, enabled flag, or value
+      operationId: updateProviderKey
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderKeyUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderKey"
+        "400":
+          $ref: "#/components/responses/MgmtError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+    delete:
+      tags: [mgmt]
+      summary: Delete a provider key
+      operationId: deleteProviderKey
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+  /v1/mgmt/provider-keys/{key_id}/test:
+    post:
+      tags: [mgmt]
+      summary: Check a stored key against the provider
+      description: |
+        Calls the provider's cheapest authenticated endpoint (Google models list, OpenAI models,
+        ElevenLabs user) and records the HTTP status on the row. 0 means the provider was unreachable.
+      operationId: testProviderKey
+      servers:
+        - url: http://localhost:8093
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tested
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MgmtError"
+        "409":
+          $ref: "#/components/responses/MgmtError"
   /v1/mgmt/media:
     get:
       tags: [mgmt]
@@ -2819,6 +2975,98 @@ components:
           schema:
             $ref: "#/components/schemas/MgmtError"
   schemas:
+    ProviderKey:
+      type: object
+      required: [keyId, provider, label, masked, priority, enabled]
+      properties:
+        keyId:
+          type: string
+        provider:
+          type: string
+          enum: [google, openai, elevenlabs]
+        label:
+          type: string
+        masked:
+          type: string
+          description: "•••• plus the last four characters"
+        priority:
+          type: integer
+          description: Lower is tried first
+        enabled:
+          type: boolean
+        lastTestStatus:
+          type: [integer, "null"]
+        lastTestOk:
+          type: [boolean, "null"]
+        lastTestedAt:
+          type: [string, "null"]
+        createdAt:
+          type: [string, "null"]
+        updatedAt:
+          type: [string, "null"]
+    ProviderKeyCreate:
+      type: object
+      required: [provider, apiKey]
+      properties:
+        provider:
+          type: string
+          enum: [google, openai, elevenlabs]
+        apiKey:
+          type: string
+          maxLength: 512
+        label:
+          type: string
+          maxLength: 80
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        enabled:
+          type: boolean
+    ProviderKeyUpdate:
+      type: object
+      properties:
+        apiKey:
+          type: string
+          maxLength: 512
+        label:
+          type: string
+          maxLength: 80
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        enabled:
+          type: boolean
+    ProviderKeyList:
+      type: object
+      required: [providers, keys]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required: [id, name, env, usedFor, keys, enabledKeys]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              env:
+                type: string
+                description: Gateway env var that stays the last fallback
+              usedFor:
+                type: array
+                items:
+                  type: string
+              keys:
+                type: integer
+              enabledKeys:
+                type: integer
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderKey"
     HealthOut:
       type: object
       required: [status]

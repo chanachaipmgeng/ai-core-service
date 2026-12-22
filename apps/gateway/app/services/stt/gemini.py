@@ -7,7 +7,7 @@ import logging
 from typing import Literal
 
 from app.core.http_client import get_http_client
-from app.core.settings import get_settings
+from app.services.provider_keys import current_key, has_key, uses_keys
 from app.services.llm.cascade import (
     COOLDOWN_RATE_LIMITED_S,
     COOLDOWN_SERVER_ERROR_S,
@@ -30,7 +30,7 @@ class GeminiSttError(RuntimeError):
 
 
 def gemini_stt_available() -> bool:
-    return bool(get_settings().google_api_key.strip())
+    return has_key("google")
 
 
 def _is_dedicated_transcriber(model: str) -> bool:
@@ -73,6 +73,7 @@ def _transcribe_prompt(language: SttLanguage) -> str:
     )
 
 
+@uses_keys("google")
 async def transcribe_gemini(
     *,
     audio: bytes,
@@ -80,8 +81,8 @@ async def transcribe_gemini(
     content_type: str | None,
     language: SttLanguage = None,
 ) -> tuple[str, str]:
-    settings = get_settings()
-    api_key = settings.google_api_key.strip()
+
+    api_key = current_key("google")
     if not api_key:
         raise GeminiSttError(503)
 

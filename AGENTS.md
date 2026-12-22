@@ -62,6 +62,9 @@ Phase 2C/2D = registry + train backends + Ops Console. Mgmt BFF = door for proxy
 - Console is ops/dev only — no tenant SSO; prefer mgmt BFF for browser calls. Never feed a key to the
   console build: operators paste one at runtime (sessionStorage), and `vite.config.ts` refuses
   credential-like `VITE_*` vars (ADR-017)
+- Upstream provider keys (ADR-026): Ops Console "Provider keys" → `/v1/mgmt/provider-keys` (Fernet under
+  `PROVIDER_KEYS_SECRET`, masked on read, audit without key). The gateway pulls them via `PROVIDER_KEYS_URL`
+  and fails over on 401/402/403/429; env keys stay last. Only the BFF upstream key may call `/resolve`
 - Do **not** delete product-local engines in consumer repos from this repo
 
 ## Commands

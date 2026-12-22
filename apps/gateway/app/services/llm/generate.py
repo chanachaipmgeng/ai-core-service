@@ -9,6 +9,7 @@ import httpx
 
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.provider_keys import current_key, uses_keys
 from app.schemas.api import LlmMessage
 from app.services.llm.cascade import (
     COOLDOWN_RATE_LIMITED_S,
@@ -43,6 +44,7 @@ def _system_text(messages: list[LlmMessage], system: str | None) -> str | None:
     return "\n\n".join(parts) if parts else None
 
 
+@uses_keys("google")
 async def generate_text(
     *,
     messages: list[LlmMessage],
@@ -55,7 +57,7 @@ async def generate_text(
 ) -> tuple[str, str]:
     """Return (text, model_id). Raises RuntimeError when unkeyed or every model fails."""
     settings = get_settings()
-    api_key = settings.google_api_key.strip()
+    api_key = current_key("google")
     if not api_key:
         raise RuntimeError("GOOGLE_API_KEY is not configured")
 

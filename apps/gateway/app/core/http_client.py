@@ -10,7 +10,13 @@ _client: httpx.AsyncClient | None = None
 def get_http_client() -> httpx.AsyncClient:
     global _client
     if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
+        from app.services.provider_keys import record_response_status
+
+        _client = httpx.AsyncClient(
+            timeout=httpx.Timeout(60.0, connect=10.0),
+            # Provider key failover reads each response status (services/provider_keys.py).
+            event_hooks={"response": [record_response_status]},
+        )
     return _client
 
 

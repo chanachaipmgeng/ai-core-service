@@ -5,6 +5,7 @@ export type ProcessId = "gateway" | "face" | "vision" | "registry";
 export type PanelId =
   | "overview"
   | "projects"
+  | "providerKeys"
   | "settings"
   | "gateway"
   | "face"
@@ -95,6 +96,7 @@ export const CORE_PROCESSES: CoreProcess[] = [
 export const CONSOLE_PANELS: ConsolePanel[] = [
   { id: "overview", title: "Overview", path: "/", processId: null },
   { id: "projects", title: "Projects", path: "/projects", processId: null },
+  { id: "providerKeys", title: "Provider keys", path: "/provider-keys", processId: null },
   { id: "face", title: "Face lab", path: "/face", processId: "face" },
   { id: "vision", title: "Vision lab", path: "/vision", processId: "vision" },
   { id: "gateway", title: "Voice / LLM", path: "/gateway", processId: "gateway" },

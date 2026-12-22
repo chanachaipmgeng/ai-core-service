@@ -11,6 +11,7 @@ import httpx
 
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.provider_keys import current_key, streams_keys
 from app.schemas.api import LlmMessage
 from app.services.llm.cascade import (
     COOLDOWN_RATE_LIMITED_S,
@@ -30,6 +31,7 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+@streams_keys("google", is_error_chunk=lambda chunk: chunk.startswith("event: error"))
 async def stream_text(
     *,
     messages: list[LlmMessage],
@@ -40,7 +42,7 @@ async def stream_text(
     model: str | None = None,
 ) -> AsyncIterator[str]:
     settings = get_settings()
-    api_key = settings.google_api_key.strip()
+    api_key = current_key("google")
     if not api_key:
         yield _sse("error", {"code": "unconfigured", "message": "GOOGLE_API_KEY is not configured"})
         return

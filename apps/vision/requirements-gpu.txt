@@ -2,7 +2,7 @@
 # Install torch from the CUDA index in the Dockerfile (not from PyPI CPU wheels).
 numpy>=2.5.5
 opencv-python-headless>=5.1.0.95
-ultralytics>=8.4.235
+ultralytics>=8.4.251
 # onnxruntime-gpu optional for VISION_ENGINE=onnx on the same image
 onnxruntime-gpu==1.32.0
-onnx>=1.23.2
+onnx>=1.24.0

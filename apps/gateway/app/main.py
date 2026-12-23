@@ -20,6 +20,7 @@ from ai_core_common.errors import install_error_envelope
 from ai_core_common.tracing import fastapi_kwargs, setup_tracing
 from ai_core_common.security import cors_options, enforce_production, production_problems
 from app.core.settings import get_settings
+from app.services import provider_keys
 
 
 def check_production(settings) -> None:
@@ -37,6 +38,7 @@ def check_production(settings) -> None:
 async def lifespan(_app: FastAPI):
     configure_logging("gateway", get_settings().log_format, get_settings().log_level)
     check_production(get_settings())
+    await provider_keys.refresh(force=True)
     yield
     await close_http_client()
 
@@ -57,6 +59,13 @@ app.add_middleware(
 # Added last, so it is outermost: request id and metrics cover CORS, guards, and errors.
 install_error_envelope(app)
 app.add_middleware(RequestContextMiddleware, service="gateway")
+
+
+@app.middleware("http")
+async def refresh_provider_keys(request, call_next):
+    # Cheap within PROVIDER_KEYS_TTL_SECONDS; keeps has_key() current for /ready and routing.
+    await provider_keys.refresh()
+    return await call_next(request)
 
 
 @app.get("/metrics", include_in_schema=False)

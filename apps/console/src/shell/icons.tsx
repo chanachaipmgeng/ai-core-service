@@ -12,6 +12,7 @@ import {
   FolderKanban,
   Gauge,
   KeyRound,
+  KeySquare,
   Layers,
   LayoutDashboard,
   ListChecks,
@@ -67,6 +68,8 @@ export function panelIcon(id: PanelId, size = 16): ReactNode {
       return <LayoutDashboard size={size} />;
     case "projects":
       return <KeyRound size={size} />;
+    case "providerKeys":
+      return <KeySquare size={size} />;
     case "media":
       return <Database size={size} />;
     case "usage":
@@ -108,6 +111,7 @@ export function panelTone(id: PanelId): BentoAccentTone {
   switch (id) {
     case "overview":
     case "projects":
+    case "providerKeys":
     case "adapters":
       return "cyan";
     case "vision":

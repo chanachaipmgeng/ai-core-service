@@ -11,6 +11,8 @@ describe("shell nav", () => {
 
   it("uses operator labels and catalog paths", () => {
     expect(shellLabel("projects")).toBe("Projects / Keys");
+    expect(shellLabel("providerKeys")).toBe("Provider keys");
+    expect(shellPath("providerKeys")).toBe("/provider-keys");
     expect(shellLabel("media")).toBe("Datasets / Gallery");
     expect(shellLabel("usage")).toBe("Usage / GPU");
     expect(shellLabel("audit")).toBe("Audit");

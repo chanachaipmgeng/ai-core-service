@@ -21,3 +21,5 @@ pypdfium2==5.15.2
 # CPU PNG/JPEG OCR. ONNX models ship in the wheel. No GPU.
 rapidocr-onnxruntime==1.4.4
 pillow==13.0.0
+# Fernet for provider keys stored from the Ops Console (ADR-026).
+cryptography==46.0.7

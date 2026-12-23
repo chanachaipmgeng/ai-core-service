@@ -14,6 +14,7 @@ export type ShellNavGroup = {
 /** Shell labels. Catalog titles and paths stay as they are so existing tests and routes hold. */
 const LABELS: Record<PanelId, string> = {
   projects: "Projects / Keys",
+  providerKeys: "Provider keys",
   media: "Datasets / Gallery",
   usage: "Usage / GPU",
   audit: "Audit",
@@ -42,7 +43,7 @@ export const SHELL_NAV: ShellNavGroup[] = [
   {
     id: "operate",
     label: "Operate",
-    items: [item("projects"), item("media"), item("usage"), item("audit")],
+    items: [item("projects"), item("providerKeys"), item("media"), item("usage"), item("audit")],
   },
   {
     id: "labs",

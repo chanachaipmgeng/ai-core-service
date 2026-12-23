@@ -7,6 +7,7 @@ from typing import Literal
 
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.provider_keys import current_key, has_key, uses_keys
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ _ALLOWED_MIME = {
 
 
 def whisper_available() -> bool:
-    return bool(get_settings().openai_api_key.strip())
+    return has_key("openai")
 
 
 def normalize_audio_content_type(content_type: str | None, filename: str) -> str:
@@ -50,6 +51,7 @@ def normalize_audio_content_type(content_type: str | None, filename: str) -> str
     return raw or "application/octet-stream"
 
 
+@uses_keys("openai")
 async def transcribe_whisper(
     *,
     audio: bytes,
@@ -58,7 +60,7 @@ async def transcribe_whisper(
     language: WhisperLanguage = None,
 ) -> tuple[str, str]:
     settings = get_settings()
-    api_key = settings.openai_api_key.strip()
+    api_key = current_key("openai")
     if not api_key:
         raise RuntimeError("OpenAI API key is not configured")
 

@@ -27,6 +27,7 @@ from app.ops.store import (
     _new_image,
     _normalize_scopes,
     assemble_gpu_snapshot,
+    provider_key_order,
 )
 
 _ZERO_USAGE = {"requests": 0, "tokens": 0, "latencyMsSum": 0, "errors": 0}
@@ -489,6 +490,65 @@ class PostgresOpsStore:
 
         self._run(write)
 
+    def list_provider_keys(self) -> list[dict]:
+        def read(conn):
+            rows = conn.execute("SELECT * FROM provider_keys").fetchall()
+            return sorted((_provider_key_row(row) for row in rows), key=provider_key_order)
+
+        return self._run(read)
+
+    def add_provider_key(self, row: dict) -> dict:
+        def write(conn):
+            found = conn.execute(
+                """
+                INSERT INTO provider_keys (key_id, provider, label, ciphertext, last4, priority, enabled,
+                                           created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    row["keyId"],
+                    row["provider"],
+                    row["label"],
+                    row["ciphertext"],
+                    row["last4"],
+                    int(row["priority"]),
+                    bool(row["enabled"]),
+                    parse_ts(row["createdAt"]),
+                    parse_ts(row["updatedAt"]),
+                ),
+            ).fetchone()
+            return _provider_key_row(found)
+
+        return self._run(write)
+
+    def update_provider_key(self, key_id: str, changes: dict) -> dict | None:
+        sets: list[str] = []
+        values: list = []
+        for name, value in changes.items():
+            column = _PROVIDER_KEY_COLUMNS.get(name)
+            if column is None:
+                continue
+            sets.append(f"{column} = %s")
+            values.append(parse_ts(value) if name == "lastTestedAt" and value else value)
+
+        def write(conn):
+            found = conn.execute(
+                f"UPDATE provider_keys SET {', '.join([*sets, 'updated_at = NOW()'])} "
+                "WHERE key_id = %s RETURNING *",
+                (*values, key_id),
+            ).fetchone()
+            return _provider_key_row(found) if found else None
+
+        return self._run(write)
+
+    def delete_provider_key(self, key_id: str) -> dict | None:
+        def write(conn):
+            found = conn.execute("DELETE FROM provider_keys WHERE key_id = %s RETURNING *", (key_id,)).fetchone()
+            return _provider_key_row(found) if found else None
+
+        return self._run(write)
+
     def get_guardrail_eval(self, project_id: str, model_key: str, version: str) -> dict | None:
         def read(conn):
             found = conn.execute(
@@ -789,6 +849,35 @@ def _public_zero() -> dict:
         "tokens": _ZERO_USAGE["tokens"],
         "avgLatencyMs": 0,
         "errors": _ZERO_USAGE["errors"],
+    }
+
+
+_PROVIDER_KEY_COLUMNS = {
+    "label": "label",
+    "ciphertext": "ciphertext",
+    "last4": "last4",
+    "priority": "priority",
+    "enabled": "enabled",
+    "lastTestStatus": "last_test_status",
+    "lastTestOk": "last_test_ok",
+    "lastTestedAt": "last_tested_at",
+}
+
+
+def _provider_key_row(row) -> dict:
+    return {
+        "keyId": row["key_id"],
+        "provider": row["provider"],
+        "label": row["label"],
+        "ciphertext": row["ciphertext"],
+        "last4": row["last4"],
+        "priority": int(row["priority"]),
+        "enabled": bool(row["enabled"]),
+        "lastTestStatus": row["last_test_status"],
+        "lastTestOk": row["last_test_ok"],
+        "lastTestedAt": isoformat_z(row["last_tested_at"]),
+        "createdAt": isoformat_z(row["created_at"]),
+        "updatedAt": isoformat_z(row["updated_at"]),
     }
 
 

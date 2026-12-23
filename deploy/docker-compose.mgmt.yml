@@ -26,6 +26,11 @@ services:
       timeout: 3s
       retries: 10
 
+  gateway:
+    environment:
+      # Pull Ops Console provider keys from the BFF (ADR-026); env GOOGLE_API_KEY etc. stay the fallback.
+      PROVIDER_KEYS_URL: ${PROVIDER_KEYS_URL:-http://mgmt:8093}
+      PROVIDER_KEYS_API_KEY: ${PROXY_API_KEY:-}
   mgmt:
     build:
       context: ..
@@ -47,6 +52,8 @@ services:
       JOB_WEBHOOK_ALLOW_PRIVATE: ${JOB_WEBHOOK_ALLOW_PRIVATE:-false}
       JOB_WEBHOOK_ALLOWED_HOSTS: ${JOB_WEBHOOK_ALLOWED_HOSTS:-}
       JOB_WEBHOOK_SECRET: ${JOB_WEBHOOK_SECRET:-}
+      # Encrypts provider keys added in the Ops Console (ADR-026). Required when APP_ENV=production.
+      PROVIDER_KEYS_SECRET: ${PROVIDER_KEYS_SECRET:-}
       # In-process queue and limiter. Set both to redis (and REDIS_URL) together; do not add RabbitMQ.
       JOB_QUEUE_BACKEND: ${JOB_QUEUE_BACKEND:-memory}
       CONTROLS_BACKEND: ${CONTROLS_BACKEND:-memory}

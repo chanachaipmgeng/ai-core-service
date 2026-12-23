@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     job_webhook_allowed_hosts: str = ""
     # When set, each delivery carries X-AI-Core-Timestamp and X-AI-Core-Signature (HMAC-SHA256).
     job_webhook_secret: str = ""
+    # Encrypts provider keys stored from the Ops Console (ADR-026). Required in production.
+    provider_keys_secret: str = ""
     job_max_body_bytes: int = 5_000_000
     job_max_active_per_project: int = 4
     # A run that raises (crash, upstream outage) is re-queued with backoff until this many runs.

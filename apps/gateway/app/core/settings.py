@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = ""
+    # Managed provider keys (ADR-026): mgmt BFF base URL. Empty → env keys only.
+    provider_keys_url: str = ""
+    provider_keys_ttl_seconds: float = 30.0
+    # Key sent to the BFF resolve route: its PROXY_API_KEY. Empty → first CORE_API_KEYS entry.
+    provider_keys_api_key: str = ""
 
     gemini_model: str = "gemini-3.6-flash"
     gemini_light_model: str = "gemini-3.5-flash-lite"

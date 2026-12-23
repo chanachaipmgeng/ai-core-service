@@ -168,6 +168,7 @@ def test_postgres_schema_and_durable_ops(monkeypatch: pytest.MonkeyPatch, postgr
             "schema_migrations",
             "stream_sources",
             "guardrail_evals",
+            "provider_keys",
             "projects",
             "api_keys",
             "usage_logs",

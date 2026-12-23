@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 
 from app.core.http_client import get_http_client
-from app.core.settings import get_settings
+from app.services.provider_keys import current_key, uses_keys
 from app.services.llm.cascade import (
     COOLDOWN_RATE_LIMITED_S,
     COOLDOWN_SERVER_ERROR_S,
@@ -167,9 +167,10 @@ def gemini_to_openai_message(data: dict[str, Any]) -> dict[str, Any]:
     return {"message": message, "finish_reason": finish}
 
 
+@uses_keys("google")
 async def complete_chat(body: dict[str, Any]) -> dict[str, Any]:
-    settings = get_settings()
-    api_key = settings.google_api_key.strip()
+
+    api_key = current_key("google")
     if not api_key:
         raise RuntimeError("GOOGLE_API_KEY is not configured")
 

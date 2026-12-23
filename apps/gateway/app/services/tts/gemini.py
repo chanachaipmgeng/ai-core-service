@@ -10,6 +10,7 @@ import httpx
 
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.provider_keys import current_key, uses_keys
 from app.services.llm.cascade import (
     COOLDOWN_RATE_LIMITED_S,
     COOLDOWN_SERVER_ERROR_S,
@@ -94,9 +95,11 @@ def _tts_prompt(spoken: str, locale: str) -> str:
     )
 
 
+@uses_keys("google")
 async def synthesize_speech(text: str, locale: str) -> bytes | None:
     settings = get_settings()
-    if not settings.google_api_key:
+    api_key = current_key("google")
+    if not api_key:
         return None
     spoken = " ".join(text.split())[:500]
     if not spoken:
@@ -118,7 +121,7 @@ async def synthesize_speech(text: str, locale: str) -> bytes | None:
         try:
             response = await client.post(
                 url,
-                headers={"x-goog-api-key": settings.google_api_key, "Content-Type": "application/json"},
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                 json=body,
                 timeout=_PER_MODEL_TIMEOUT_S,
             )

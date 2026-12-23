@@ -15,6 +15,7 @@ import httpx
 
 from app.core.http_client import get_http_client
 from app.core.settings import get_settings
+from app.services.provider_keys import current_key, uses_keys
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,7 @@ def extract_images(payload: dict[str, Any]) -> tuple[list[dict[str, str]], str]:
     return images, "\n".join(texts)
 
 
+@uses_keys("google")
 async def generate_image(
     *,
     prompt: str,
@@ -143,7 +145,7 @@ async def generate_image(
         encoded, mime = decode_reference(item.get("imageBase64") or "", item.get("mimeType"))
         parts.append({"inlineData": {"mimeType": mime, "data": encoded}})
 
-    api_key = settings.google_api_key.strip()
+    api_key = current_key("google")
     if not api_key:
         raise RuntimeError("GOOGLE_API_KEY is not configured")
 
